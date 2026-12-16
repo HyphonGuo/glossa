@@ -1,0 +1,49 @@
+{
+  "name": "glossa",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Offline-first Chrome/Edge MV3 translator, dictionary, and vocabulary extension for Chinese, English, and Japanese",
+  "scripts": {
+    "dev": "wxt",
+    "dev:edge": "wxt -b edge",
+    "build": "wxt build",
+    "build:edge": "wxt build -b edge",
+    "zip": "wxt zip",
+    "zip:edge": "wxt zip -b edge",
+    "postinstall": "wxt prepare",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:visual": "node tests/e2e/visual-audit.mjs",
+    "build:packs": "tsx scripts/build-dict-packs.ts"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.9.0",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "dexie": "^4.4.7",
+    "fflate": "^0.8.4",
+    "lucide-react": "^1.93.0",
+    "opencc-js": "^1.0.5",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwind-merge": "^3.7.3"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/chrome": "^0.1.22",
+    "@types/node": "^22.13.10",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "fake-indexeddb": "^6.0.0",
+    "happy-dom": "^17.4.4",
+    "playwright-core": "^1.66.0",
+    "postcss": "^8.5.3",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vitest": "^4.0.0",
+    "wxt": "^0.21.5"
+  }
+}

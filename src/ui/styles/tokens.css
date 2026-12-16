@@ -1,0 +1,204 @@
+/* ==========================================================================
+   Glossa Design System — Azure Blue Palette & Semantic Tokens
+   ========================================================================== */
+
+:root,
+:host,
+.glossa-root {
+  /* Azure Blue brand ramp */
+  --gl-azure-50: #ebf5ff;
+  --gl-azure-100: #d6ebff;
+  --gl-azure-200: #b3daff;
+  --gl-azure-300: #7ac0ff;
+  --gl-azure-400: #38a3ff;
+  --gl-azure-500: #0f8ce8;
+  --gl-azure-600: #0078d4;
+  --gl-azure-700: #0062b0;
+  --gl-azure-800: #004e8c;
+  --gl-azure-900: #083966;
+
+  /* Light semantic surface & text tokens (cool azure-tinted neutrals) */
+  --gl-primary: #0078d4;
+  --gl-primary-hover: #0062b0;
+  --gl-primary-soft: rgba(0, 120, 212, 0.09);
+  --gl-primary-soft-hover: rgba(0, 120, 212, 0.16);
+  --gl-primary-border: rgba(0, 120, 212, 0.24);
+  --gl-primary-fg: #ffffff;
+
+  --gl-bg: #f2f6fb;
+  --gl-surface: #ffffff;
+  --gl-surface-subtle: #edf3fa;
+  --gl-surface-hover: #e2ecf7;
+  --gl-border: rgba(14, 26, 43, 0.07);
+  --gl-border-strong: rgba(14, 26, 43, 0.13);
+
+  --gl-fg: #0e1a2b;
+  --gl-fg-secondary: #3b4f66;
+  --gl-fg-muted: #687d95;
+
+  --gl-success: #0e9f6e;
+  --gl-success-soft: rgba(14, 159, 110, 0.1);
+  --gl-warning: #d97706;
+  --gl-warning-soft: rgba(217, 119, 6, 0.12);
+  --gl-danger: #dc2626;
+  --gl-danger-soft: rgba(220, 38, 38, 0.1);
+
+  /* Tasteful Azure Blue gradients */
+  --gl-grad-primary: linear-gradient(135deg, #1693f0 0%, #0078d4 58%, #005fa8 100%);
+  --gl-grad-primary-hover: linear-gradient(135deg, #0f88e3 0%, #006abf 58%, #005394 100%);
+  --gl-grad-header: linear-gradient(180deg, rgba(0, 120, 212, 0.065) 0%, rgba(0, 120, 212, 0.015) 100%);
+  --gl-grad-translation: linear-gradient(135deg, rgba(0, 120, 212, 0.075) 0%, rgba(56, 163, 255, 0.03) 100%);
+  --gl-grad-page-ambient: radial-gradient(ellipse 85% 42% at 50% -12%, rgba(0, 120, 212, 0.1), transparent 70%);
+
+  --gl-shadow-primary: 0 4px 12px -2px rgba(0, 120, 212, 0.34);
+  --gl-shadow-popover:
+    0 20px 48px -12px rgba(8, 35, 68, 0.2),
+    0 6px 18px -4px rgba(0, 120, 212, 0.1),
+    0 0 0 1px rgba(14, 26, 43, 0.07);
+  --gl-shadow-menu:
+    0 14px 32px -6px rgba(8, 35, 68, 0.16),
+    0 4px 12px -2px rgba(0, 120, 212, 0.08),
+    0 0 0 1px rgba(14, 26, 43, 0.07);
+  --gl-shadow-card:
+    0 1px 2px rgba(14, 26, 43, 0.03),
+    0 8px 24px -8px rgba(14, 26, 43, 0.07),
+    0 0 0 1px rgba(14, 26, 43, 0.05);
+}
+
+.dark,
+.glossa-root.dark {
+  --gl-primary: #38a3ff;
+  --gl-primary-hover: #62b7ff;
+  --gl-primary-soft: rgba(56, 163, 255, 0.15);
+  --gl-primary-soft-hover: rgba(56, 163, 255, 0.24);
+  --gl-primary-border: rgba(56, 163, 255, 0.32);
+  --gl-primary-fg: #ffffff;
+
+  --gl-bg: #090f18;
+  --gl-surface: #111a28;
+  --gl-surface-subtle: #172336;
+  --gl-surface-hover: #1f2f47;
+  --gl-border: rgba(180, 210, 245, 0.08);
+  --gl-border-strong: rgba(180, 210, 245, 0.15);
+
+  --gl-fg: #eef5fc;
+  --gl-fg-secondary: #b4c7dc;
+  --gl-fg-muted: #7c93ad;
+
+  --gl-success: #34d399;
+  --gl-success-soft: rgba(52, 211, 153, 0.14);
+  --gl-warning: #fbbf24;
+  --gl-warning-soft: rgba(251, 191, 36, 0.15);
+  --gl-danger: #f87171;
+  --gl-danger-soft: rgba(248, 113, 113, 0.15);
+
+  --gl-grad-primary: linear-gradient(135deg, #1b93f5 0%, #0078d4 58%, #005ca6 100%);
+  --gl-grad-primary-hover: linear-gradient(135deg, #32a1fa 0%, #0f86e3 58%, #0068ba 100%);
+  --gl-grad-header: linear-gradient(180deg, rgba(56, 163, 255, 0.11) 0%, rgba(56, 163, 255, 0.02) 100%);
+  --gl-grad-translation: linear-gradient(135deg, rgba(56, 163, 255, 0.13) 0%, rgba(15, 140, 232, 0.05) 100%);
+  --gl-grad-page-ambient: radial-gradient(ellipse 85% 42% at 50% -12%, rgba(56, 163, 255, 0.13), transparent 70%);
+
+  --gl-shadow-primary: 0 4px 14px -2px rgba(56, 163, 255, 0.34);
+  --gl-shadow-popover:
+    0 24px 52px -10px rgba(0, 0, 0, 0.65),
+    0 8px 22px -6px rgba(0, 120, 212, 0.2),
+    0 0 0 1px rgba(180, 210, 245, 0.12);
+  --gl-shadow-menu:
+    0 18px 36px -6px rgba(0, 0, 0, 0.58),
+    0 4px 14px -2px rgba(0, 0, 0, 0.35),
+    0 0 0 1px rgba(180, 210, 245, 0.12);
+  --gl-shadow-card:
+    0 1px 2px rgba(0, 0, 0, 0.25),
+    0 10px 26px -10px rgba(0, 0, 0, 0.45),
+    0 0 0 1px rgba(180, 210, 245, 0.08);
+}
+
+/* Caret hygiene: hide stray flashing cursor everywhere except actual text inputs */
+body,
+.glossa-root {
+  caret-color: transparent;
+}
+
+input,
+textarea,
+[contenteditable="true"],
+.glossa-root input,
+.glossa-root textarea,
+.glossa-root [contenteditable="true"] {
+  caret-color: var(--gl-primary);
+}
+
+button,
+[role="combobox"],
+[role="option"],
+[role="switch"],
+nav,
+label {
+  user-select: none;
+}
+
+/* Tone-colored Pinyin palettes */
+[data-tone-palette="classic"] [data-tone="1"] { color: #dc2626; }
+[data-tone-palette="classic"] [data-tone="2"] { color: #0e9f6e; }
+[data-tone-palette="classic"] [data-tone="3"] { color: #0078d4; }
+[data-tone-palette="classic"] [data-tone="4"] { color: #9333ea; }
+[data-tone-palette="classic"] [data-tone="5"] { color: #687d95; }
+
+[data-tone-palette="colorblind"] [data-tone="1"] { color: #d55e00; }
+[data-tone-palette="colorblind"] [data-tone="2"] { color: #009e73; }
+[data-tone-palette="colorblind"] [data-tone="3"] { color: #0072b2; }
+[data-tone-palette="colorblind"] [data-tone="4"] { color: #cc79a7; }
+[data-tone-palette="colorblind"] [data-tone="5"] { color: #687d95; }
+
+[data-tone-palette="subtle"] [data-tone="1"] { color: #b91c1c; }
+[data-tone-palette="subtle"] [data-tone="2"] { color: #047857; }
+[data-tone-palette="subtle"] [data-tone="3"] { color: #0062b0; }
+[data-tone-palette="subtle"] [data-tone="4"] { color: #6d28d9; }
+[data-tone-palette="subtle"] [data-tone="5"] { color: #475569; }
+
+.dark [data-tone-palette="classic"] [data-tone="1"],
+.glossa-root.dark[data-tone-palette="classic"] [data-tone="1"] { color: #f87171; }
+.dark [data-tone-palette="classic"] [data-tone="2"],
+.glossa-root.dark[data-tone-palette="classic"] [data-tone="2"] { color: #34d399; }
+.dark [data-tone-palette="classic"] [data-tone="3"],
+.glossa-root.dark[data-tone-palette="classic"] [data-tone="3"] { color: #38a3ff; }
+.dark [data-tone-palette="classic"] [data-tone="4"],
+.glossa-root.dark[data-tone-palette="classic"] [data-tone="4"] { color: #c084fc; }
+.dark [data-tone-palette="classic"] [data-tone="5"],
+.glossa-root.dark[data-tone-palette="classic"] [data-tone="5"] { color: #94a3b8; }
+
+.dark [data-tone-palette="colorblind"] [data-tone="1"],
+.glossa-root.dark[data-tone-palette="colorblind"] [data-tone="1"] { color: #fb923c; }
+.dark [data-tone-palette="colorblind"] [data-tone="2"],
+.glossa-root.dark[data-tone-palette="colorblind"] [data-tone="2"] { color: #34d399; }
+.dark [data-tone-palette="colorblind"] [data-tone="3"],
+.glossa-root.dark[data-tone-palette="colorblind"] [data-tone="3"] { color: #38a3ff; }
+.dark [data-tone-palette="colorblind"] [data-tone="4"],
+.glossa-root.dark[data-tone-palette="colorblind"] [data-tone="4"] { color: #e879f9; }
+.dark [data-tone-palette="colorblind"] [data-tone="5"],
+.glossa-root.dark[data-tone-palette="colorblind"] [data-tone="5"] { color: #94a3b8; }
+
+/* Smooth indeterminate shimmer for zero-height loading indicator */
+@keyframes glossa-shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+.glossa-loading-bar {
+  animation: glossa-shimmer 1.15s ease-in-out infinite;
+}
+
+/* Subtle custom scrollbars */
+.glossa-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.glossa-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.glossa-scroll::-webkit-scrollbar-thumb {
+  background: var(--gl-border-strong);
+  border-radius: 999px;
+}
+.glossa-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--gl-fg-muted);
+}
