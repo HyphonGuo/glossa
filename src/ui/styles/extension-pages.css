@@ -4,7 +4,19 @@
 
 :root {
   color-scheme: light dark;
+}
+
+/* Reserve stable scrollbar gutter on full-tab pages (Settings, Vocabulary) only — never on toolbar popup */
+:root:not(.glossa-popup-root) {
   scrollbar-gutter: stable;
+}
+
+html.glossa-popup-root,
+html.glossa-popup-root body {
+  overflow: hidden;
+  scrollbar-gutter: auto;
+  background-color: var(--gl-surface);
+  background-image: none;
 }
 
 body {

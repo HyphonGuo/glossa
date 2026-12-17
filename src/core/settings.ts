@@ -1,6 +1,6 @@
 import type { ConcreteLang } from './models';
 
-export type TriggerMode = 'icon' | 'instant' | 'alt-select' | 'manual';
+export type TriggerMode = 'icon' | 'instant' | 'manual';
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type TonePalette = 'classic' | 'colorblind' | 'subtle';
 export type SyncProviderId = 'chrome-sync' | 'github-gist' | 'webdav' | 'disabled';
@@ -10,7 +10,6 @@ export interface UserSettings {
   triggerMode: TriggerMode;
   theme: ThemeMode;
   tonePalette: TonePalette;
-  eagerMonolingualTab: boolean;
   disabledDomains: string[];
   speechRateSlow: number;
   /** Per-provider non-secret configuration keyed by providerId */
@@ -32,7 +31,6 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
   triggerMode: 'icon',
   theme: 'system',
   tonePalette: 'classic',
-  eagerMonolingualTab: false,
   disabledDomains: [],
   speechRateSlow: 0.7,
   providerConfigs: {},

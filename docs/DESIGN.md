@@ -284,12 +284,11 @@ Selections consisting exclusively of Han characters (e.g., `勉強`, `手紙`, `
 - **Same-language Dictionary-Only Rule (`baseLang(sourceLang) === baseLang(targetLang)`):**
   - Only **Dictionary mode (monolingual)** is available (`zh → zh`, `en → en`, `ja → ja`). Translation mode is disabled in UI and enforced in `LookupOrchestrator`.
   - Special case: `zh-Hant` source with `zh-Hans` target (or vice versa) displays monolingual Chinese definitions normalized to the target script via OpenCC.
-- **Bilingual + Optional Monolingual Tab:**
-  - When `baseLang(sourceLang) !== baseLang(targetLang)` in Dictionary mode, the popover defaults to the **Bilingual** tab (e.g., `EN → ZH`) and renders a **Monolingual** tab (`EN → EN` or `JA → JA` or `ZH → ZH`).
-  - The Monolingual tab is **lazy-loaded on click** (or pre-fetched in parallel if the user enables *"Eager Monolingual Tab"* in settings) to avoid wasting network quota.
-- **Dictionary → Translation Auto-Fallback:**
-  - If Dictionary mode finds zero entries across all providers in the pair's chain (including after lemmatization/deinflection), the Orchestrator automatically executes **Translation mode** and marks the result with `fallbackFrom: 'dictionary'`.
-  - A persistent **1-click Mode Toggle (`Dict` ⇄ `Translate`)** remains in the popover header at all times.
+- **Bilingual vs. Monolingual Inferred From Language Selectors:**
+  - Bilingual (`sourceLang !== targetLang`) vs. Monolingual (`baseLang(sourceLang) === baseLang(targetLang)`) is always inferred directly from the header's Source & Target language selectors—no separate Bilingual/Monolingual tab bar or `中 | 日` toggle bar is needed.
+- **Dictionary Missing Entry:**
+  - If Dictionary mode finds zero entries across all providers in the pair's chain, Glossa stays in Dictionary mode and renders a clear not-found state with a manual **"Switch to Translation"** button (when source and target languages differ), rather than auto-translating.
+  - A persistent **1-click Mode Toggle (`Dict` ⇄ `Trans`)** remains in the popover header whenever source and target languages differ.
 
 ---
 
@@ -800,13 +799,11 @@ Mounted via WXT's `createShadowRootUi(ctx, { name: 'glossa-popover', position: '
 
 ```text
 ┌───────────────────────────────────────────────────────────────────┐
-│ G  [日本語 ▾ ⇄ 简中 ▾ ↺]   [Dict | Trans]    [★] [📖] [⚙] [✕]     │
-├───────────────────────────────────────────────────────────────────┤
-│  [ Bilingual ]   [ Monolingual (JA) ]                  [中 | 日]  │
+│ G  [日本語 ▾ ⇄ 简体中文 ▾ ↺]   [Dict | Trans]    [★] [📖] [⚙] [✕] │
 ├───────────────────────────────────────────────────────────────────┤
 │  食べる  [たべる]                                                 │
 │    ↳ inflected from 食べさせられた (causative · passive · past)   │
-│  [🔊 Play] [0.7×]   た ‾べ‾る (2 · Nakadaka SVG)  [JLPT N5]       │
+│  [🔊 Listen] [0.7×]  た ‾べ‾る (2 · Nakadaka SVG)  [JLPT N5]      │
 │                                                                   │
 │  v1 · 他动词                                                      │
 │   1. 吃，进食                                                      │
@@ -815,7 +812,7 @@ Mounted via WXT's `createShadowRootUi(ctx, { name: 'glossa-popover', position: '
 │   2. 维持生计，谋生                                                │
 │                                                                   │
 ├───────────────────────────────────────────────────────────────────┤
-│  [S] Unsave · [A] Audio · [Esc] Close                   [C] Copy  │
+│                                                            [Copy] │
 └───────────────────────────────────────────────────────────────────┘
 ```
 
@@ -825,15 +822,10 @@ Mounted via WXT's `createShadowRootUi(ctx, { name: 'glossa-popover', position: '
 - **Chinese:** **Tone-colored Pinyin** rendered via `<span data-tone="1..5">` with customizable palettes, optional Bopomofo, normal/0.7x TTS.
 - **Japanese:** Semantic `<ruby>` Furigana + **deterministic inline SVG Pitch Accent Graph** rendered from `PitchAccentPart[]`, JLPT & Common badges, audio/TTS.
 
-### 11.4 Keyboard Shortcuts
+### 11.4 Interactions
 
-| Context | Shortcut | Action |
-| :--- | :--- | :--- |
-| Host Page | Configurable trigger (default: selection icon, `Alt + Select`, or `Alt + D` command) | Trigger lookup for current selection |
-| Popover Open | `Esc` | Dismiss popover immediately |
-| Popover Open | `S` | Save dictionary word to Vocabulary, or unsave if already saved (disabled in Translation mode) |
-| Popover Open | `A` / `Shift + A` | Play Normal / Slow (0.7x) audio or TTS |
-| Popover Open | `C` | Copy primary definition or translation |
+- Popover trigger modes (configured in Settings): floating Glossa icon on selection, instant open on selection, or manual via right-click context menu.
+- All popover actions (language switch/swap, `Dict`/`Trans` toggle, Save/Unsave star, Audio/0.7× slow playback, Copy, Vocabulary, Settings, Close) are mouse/pointer-driven with zero global or in-popover keyboard shortcut bindings.
 
 ---
 

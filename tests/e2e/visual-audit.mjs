@@ -328,7 +328,7 @@ async function main() {
     );
     check(
       'Hover card width unaffected by hostile 10px html font-size',
-      Math.abs(stateDefault.cardWidth - 468) <= 2,
+      Math.abs(stateDefault.cardWidth - 520) <= 2,
       `cardWidth=${stateDefault.cardWidth}px`,
     );
 
@@ -422,7 +422,10 @@ async function main() {
     );
 
     // Test Kanji-only selection ("学习") to inspect 中|日 toggle
-    await webPage.keyboard.press('Escape');
+    await webPage.evaluate(() => {
+      const sr = document.querySelector('glossa-popover')?.shadowRoot;
+      sr?.querySelector('button[aria-label="Close"]')?.click();
+    });
     await webPage.waitForTimeout(150);
     await webPage.evaluate(() => {
       const el = document.getElementById('w-zh');
@@ -446,9 +449,9 @@ async function main() {
       return sr?.textContent ?? '';
     });
     check(
-      'Kanji hover hides "Kanji script detected" and uses 中/日 toggle',
-      !kanjiText.includes('Kanji script detected') && kanjiText.includes('中') && kanjiText.includes('日'),
-      'clean 中|日 toggle',
+      'Kanji hover has no redundant sub-bar (Bilingual/Monolingual or 中/日)',
+      !kanjiText.includes('Kanji script detected') && !kanjiText.includes('Monolingual'),
+      'source/target selectors are single source of truth',
     );
 
     console.log(`\nScreenshots saved to ${SCREENSHOT_DIR}`);

@@ -184,7 +184,7 @@ function VocabularyPage() {
             </div>
             <p className="m-0 text-sm font-semibold text-[var(--gl-fg)]">No saved words yet</p>
             <p className="m-0 max-w-sm text-xs text-[var(--gl-fg-muted)]">
-              Look up a word in dictionary mode and press <strong className="text-[var(--gl-fg-secondary)]">S</strong> or click the star icon to save it here.
+              Look up a word in dictionary mode and click the star icon to save it here.
             </p>
           </div>
         ) : (

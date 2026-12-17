@@ -165,7 +165,6 @@ export interface LookupRequest {
   sourceLangOverride?: ConcreteLang;
   targetLangOverride?: ConcreteLang;
   modeOverride?: LookupMode;
-  monolingualTab?: boolean;
   /** When the invoking Window already executed Built-in AI translation/detection locally */
   windowCapabilities?: {
     hasBuiltInTranslator: boolean;
@@ -179,12 +178,9 @@ export interface LookupResponse {
   requestId: string;
   query: string;
   mode: LookupMode;
-  fallbackFrom?: LookupMode;
   sourceLang: ConcreteLang;
   targetLang: ConcreteLang;
-  isAmbiguousKanji: boolean;
   dictionaryEntries: DictionaryEntry[];
-  monolingualEntries?: DictionaryEntry[];
   translation?: TranslationResult;
   savedItem?: VocabularyItem;
   error?: {

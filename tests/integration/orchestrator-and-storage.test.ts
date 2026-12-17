@@ -325,13 +325,12 @@ describe('LookupOrchestrator Routing, Monolingual Mode, Temporary Language Switc
     expect(tempSwapRes.targetLang).toBe('ja');
     expect(tempSwapRes.translation?.translatedText).toContain('[en->ja]');
 
-    // 4. Same-language Chinese lookup forces dictionary-only mode even if modeOverride='translation'
+    // 4. Same-language Chinese defaults heuristically to monolingual dictionary mode; explicit switch to translation is honored cleanly
     const monoRes = await orchestrator.execute(
       {
         requestId: 'r2',
         text: '学习',
         contextSentence: '我在学习中文。',
-        modeOverride: 'translation',
       },
       new AbortController().signal,
     );
@@ -339,17 +338,51 @@ describe('LookupOrchestrator Routing, Monolingual Mode, Temporary Language Switc
     expect(monoRes.targetLang).toBe('zh-Hans');
     expect(monoRes.dictionaryEntries[0]?.mode).toBe('monolingual');
     expect(monoRes.dictionaryEntries[0]?.providerId).toBe('moedict');
-    expect(monoRes.translation).toBeUndefined();
 
-    // 5. Unknown single word -> Auto-fallback to Translation mode; Built-in AI DOWNLOAD_REQUIRED fails over to MyMemory & surfaces offer
-    const fallbackRes = await orchestrator.execute(
+    const sameLangTrans = await orchestrator.execute(
+      {
+        requestId: 'r2b',
+        text: '学习',
+        sourceLangOverride: 'zh-Hans',
+        targetLangOverride: 'zh-Hans',
+        modeOverride: 'translation',
+      },
+      new AbortController().signal,
+    );
+    expect(sameLangTrans.mode).toBe('translation');
+    expect(sameLangTrans.error?.code).toBe('SAME_LANGUAGE');
+
+    const stConvert = await orchestrator.execute(
+      {
+        requestId: 'r2c',
+        text: '电脑翻译',
+        sourceLangOverride: 'zh-Hans',
+        targetLangOverride: 'zh-Hant',
+        modeOverride: 'translation',
+      },
+      new AbortController().signal,
+    );
+    expect(stConvert.mode).toBe('translation');
+    expect(stConvert.translation?.translatedText).toBe('電腦翻譯');
+
+    // 5. Unknown single word stays in dictionary mode (NO auto-fallback to translation)
+    const notFoundRes = await orchestrator.execute(
       { requestId: 'r3', text: 'unlistedwordxyz' },
       new AbortController().signal,
     );
-    expect(fallbackRes.mode).toBe('translation');
-    expect(fallbackRes.fallbackFrom).toBe('dictionary');
-    expect(fallbackRes.translation?.providerId).toBe('mymemory');
-    expect(fallbackRes.translation?.builtInAiOfferDownload).toEqual({
+    expect(notFoundRes.mode).toBe('dictionary');
+    expect(notFoundRes.dictionaryEntries).toHaveLength(0);
+    expect(notFoundRes.translation).toBeUndefined();
+    expect(notFoundRes.error?.code).toBe('NOT_FOUND');
+
+    // 6. Manual switch to translation mode executes translation; Built-in AI DOWNLOAD_REQUIRED fails over to MyMemory & surfaces offer
+    const manualTransRes = await orchestrator.execute(
+      { requestId: 'r4', text: 'unlistedwordxyz', modeOverride: 'translation' },
+      new AbortController().signal,
+    );
+    expect(manualTransRes.mode).toBe('translation');
+    expect(manualTransRes.translation?.providerId).toBe('mymemory');
+    expect(manualTransRes.translation?.builtInAiOfferDownload).toEqual({
       sourceLanguage: 'en',
       targetLanguage: 'zh',
     });

@@ -7,14 +7,12 @@ import { LocalityPill } from './Badges';
 
 interface TranslationViewProps {
   result: TranslationResult;
-  fallbackFromDictionary?: boolean;
   onPlayAudio?: (slow?: boolean) => void;
   onModelDownloaded?: () => void;
 }
 
 export function TranslationView({
   result,
-  fallbackFromDictionary,
   onPlayAudio,
   onModelDownloaded,
 }: TranslationViewProps) {
@@ -41,21 +39,15 @@ export function TranslationView({
 
   return (
     <div className="space-y-2.5">
-      {fallbackFromDictionary && (
-        <div className="rounded-xl bg-[var(--gl-surface-subtle)] px-3 py-1.5 text-[11px] text-[var(--gl-fg-secondary)]">
-          No dictionary entry found · Translated automatically
-        </div>
-      )}
-
       <div className="rounded-xl bg-[var(--gl-surface-subtle)] p-3 text-xs text-[var(--gl-fg-secondary)]">
         <div className="mb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide text-[var(--gl-fg-muted)]">
           <span>Source · {result.detectedSourceLang}</span>
           {onPlayAudio && (
             <span className="inline-flex items-center gap-1">
-              <Button variant="ghost" size="icon-xs" onClick={() => onPlayAudio(false)} title="Listen (A)">
+              <Button variant="ghost" size="icon-xs" onClick={() => onPlayAudio(false)} title="Listen">
                 <Volume2 className="h-3.5 w-3.5" />
               </Button>
-              <Button variant="ghost" size="xs" onClick={() => onPlayAudio(true)} title="Slow 0.7x (Shift+A)" className="h-5 px-1.5 text-[10px]">
+              <Button variant="ghost" size="xs" onClick={() => onPlayAudio(true)} title="Slow 0.7x" className="h-5 px-1.5 text-[10px]">
                 0.7×
               </Button>
             </span>

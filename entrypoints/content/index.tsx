@@ -77,17 +77,15 @@ export default defineContentScript({
       pageLang: '',
       tempSourceLang: undefined,
       tempTargetLang: undefined,
+      tempMode: undefined,
       loading: false,
       response: null,
-      monolingualLoading: false,
-      monolingualEntries: null,
       errorMessage: null,
     };
 
     let reactRoot: Root | null = null;
     let lookupPort: chrome.runtime.Port | null = null;
     let activeRequestId = '';
-    let activeMonoRequestId = '';
     let reqCounter = 0;
 
     function ensurePort(): chrome.runtime.Port {
@@ -98,21 +96,6 @@ export default defineContentScript({
       });
       port.onMessage.addListener((rawMsg: unknown) => {
         const msg = rawMsg as PortServerMessage;
-        if (msg.requestId === activeMonoRequestId) {
-          if (msg.type === 'LOOKUP_COMPLETE') {
-            state = {
-              ...state,
-              monolingualLoading: false,
-              monolingualEntries: msg.response.dictionaryEntries,
-            };
-            rerender();
-          } else if (msg.type === 'LOOKUP_ERROR') {
-            state = { ...state, monolingualLoading: false, monolingualEntries: [] };
-            rerender();
-          }
-          return;
-        }
-
         if (msg.requestId !== activeRequestId) return;
 
         if (msg.type === 'LOOKUP_PARTIAL') {
@@ -125,7 +108,6 @@ export default defineContentScript({
               mode: prev?.mode ?? 'translation',
               sourceLang: prev?.sourceLang ?? state.tempSourceLang ?? 'en',
               targetLang: prev?.targetLang ?? state.tempTargetLang ?? settings.targetLang,
-              isAmbiguousKanji: prev?.isAmbiguousKanji ?? false,
               dictionaryEntries: msg.response.dictionaryEntries ?? prev?.dictionaryEntries ?? [],
               translation: msg.response.translation ?? prev?.translation,
               savedItem: prev?.savedItem,
@@ -162,7 +144,6 @@ export default defineContentScript({
       modeOverride?: LookupMode;
       sourceLangOverride?: ConcreteLang | null;
       targetLangOverride?: ConcreteLang | null;
-      monolingualTab?: boolean;
       isFreshSelection?: boolean;
     }) {
       const text = (opts.text ?? state.text).trim();
@@ -184,38 +165,34 @@ export default defineContentScript({
           ? undefined
           : opts.targetLangOverride ?? state.tempTargetLang;
 
-      if (opts.monolingualTab) {
-        activeMonoRequestId = reqId;
-        state = { ...state, monolingualLoading: true };
-        rerender();
-      } else {
-        if (activeRequestId) {
-          port.postMessage({ type: 'LOOKUP_CANCEL', requestId: activeRequestId });
-        }
-        activeRequestId = reqId;
-        activeMonoRequestId = '';
-        const keepPrev =
-          !opts.isFreshSelection &&
-          (Boolean(opts.modeOverride) ||
-            opts.sourceLangOverride !== undefined ||
-            opts.targetLangOverride !== undefined);
-        state = {
-          ...state,
-          phase: 'open',
-          text,
-          contextSentence: opts.contextSentence ?? state.contextSentence,
-          pageLang: opts.pageLang ?? state.pageLang,
-          anchorRect: opts.anchorRect ?? state.anchorRect,
-          tempSourceLang: nextTempSource,
-          tempTargetLang: nextTempTarget,
-          loading: true,
-          response: keepPrev ? state.response : null,
-          monolingualEntries: null,
-          monolingualLoading: false,
-          errorMessage: null,
-        };
-        rerender();
+      const nextTempMode = opts.isFreshSelection
+        ? undefined
+        : opts.modeOverride ?? state.tempMode;
+
+      if (activeRequestId) {
+        port.postMessage({ type: 'LOOKUP_CANCEL', requestId: activeRequestId });
       }
+      activeRequestId = reqId;
+      const keepPrev =
+        !opts.isFreshSelection &&
+        (Boolean(opts.modeOverride) ||
+          opts.sourceLangOverride !== undefined ||
+          opts.targetLangOverride !== undefined);
+      state = {
+        ...state,
+        phase: 'open',
+        text,
+        contextSentence: opts.contextSentence ?? state.contextSentence,
+        pageLang: opts.pageLang ?? state.pageLang,
+        anchorRect: opts.anchorRect ?? state.anchorRect,
+        tempSourceLang: nextTempSource,
+        tempTargetLang: nextTempTarget,
+        tempMode: nextTempMode,
+        loading: true,
+        response: keepPrev ? state.response : null,
+        errorMessage: null,
+      };
+      rerender();
 
       port.postMessage({
         type: 'LOOKUP_START',
@@ -225,10 +202,9 @@ export default defineContentScript({
           text,
           contextSentence: state.contextSentence,
           pageLang: state.pageLang,
-          modeOverride: opts.modeOverride,
+          modeOverride: nextTempMode,
           sourceLangOverride: nextTempSource,
           targetLangOverride: nextTempTarget,
-          monolingualTab: opts.monolingualTab,
           windowCapabilities: {
             hasBuiltInTranslator: hasWindowBuiltInTranslator(),
             hasBuiltInDetector: hasWindowBuiltInDetector(),
@@ -248,6 +224,7 @@ export default defineContentScript({
         loading: false,
         tempSourceLang: undefined,
         tempTargetLang: undefined,
+        tempMode: undefined,
       };
       rerender();
     }
@@ -352,10 +329,9 @@ export default defineContentScript({
       }
 
       if (settings.triggerMode === 'manual') return;
-      if (settings.triggerMode === 'alt-select' && !evt.altKey) return;
 
       setTimeout(() => {
-        triggerFromCurrentSelection(settings.triggerMode === 'alt-select' && evt.altKey);
+        triggerFromCurrentSelection(false);
       }, 10);
     };
 
@@ -375,7 +351,7 @@ export default defineContentScript({
     document.addEventListener('mouseup', onMouseUp);
     document.addEventListener('mousedown', onMouseDown);
 
-    // Handle commands, context menu triggers, and Built-in AI Window bridge requests
+    // Handle context menu triggers and Built-in AI Window bridge requests
     const onMessage = (
       msg: RpcRequest,
       _sender: chrome.runtime.MessageSender,

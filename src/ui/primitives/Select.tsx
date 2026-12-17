@@ -1,5 +1,5 @@
 import { Select as BaseSelect } from '@base-ui/react/select';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, Loader2 } from 'lucide-react';
 import { cn } from '../lib/cn';
 import { usePortalContainer } from '../lib/portal-context';
 
@@ -9,9 +9,11 @@ export interface SelectOption<T extends string = string> {
 }
 
 export interface GlSelectProps<T extends string = string> {
-  value: T;
+  value: T | null;
   onValueChange: (value: T) => void;
   options: Array<SelectOption<T>>;
+  placeholder?: string;
+  loading?: boolean;
   ariaLabel?: string;
   title?: string;
   size?: 'compact' | 'sm' | 'md';
@@ -22,13 +24,15 @@ export function GlSelect<T extends string = string>({
   value,
   onValueChange,
   options,
+  placeholder = 'Auto',
+  loading = false,
   ariaLabel,
   title,
   size = 'md',
   className,
 }: GlSelectProps<T>) {
   const portalContainer = usePortalContainer();
-  const activeLabel = options.find((o) => o.value === value)?.label ?? value;
+  const activeLabel = value != null ? (options.find((o) => o.value === value)?.label ?? value) : null;
 
   return (
     <BaseSelect.Root
@@ -50,7 +54,18 @@ export function GlSelect<T extends string = string>({
         )}
       >
         <BaseSelect.Value className="min-w-0 flex-1 truncate text-left leading-normal">
-          {activeLabel}
+          {loading ? (
+            <span
+              aria-label="Detecting language"
+              className="inline-flex items-center justify-center text-[var(--gl-primary)]"
+            >
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            </span>
+          ) : activeLabel ? (
+            activeLabel
+          ) : (
+            <span className="text-[var(--gl-fg-muted)]">{placeholder}</span>
+          )}
         </BaseSelect.Value>
         <BaseSelect.Icon className="flex shrink-0 text-[var(--gl-fg-muted)] transition-transform duration-150 group-data-[popup-open]:rotate-180 group-data-[popup-open]:text-[var(--gl-primary)]">
           <ChevronDown className={size === 'compact' ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
@@ -68,7 +83,6 @@ export function GlSelect<T extends string = string>({
           <BaseSelect.Popup
             style={{
               width: 'var(--anchor-width)',
-              minWidth: size === 'compact' ? '92px' : undefined,
               boxShadow: 'var(--gl-shadow-menu)',
             }}
             className="pointer-events-auto box-border overflow-hidden rounded-xl bg-[var(--gl-surface)] p-1 text-[var(--gl-fg)] outline-none"
@@ -78,11 +92,16 @@ export function GlSelect<T extends string = string>({
                 <BaseSelect.Item
                   key={opt.value}
                   value={opt.value}
-                  className="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-[var(--gl-fg)] outline-none select-none transition-colors data-[highlighted]:bg-[var(--gl-primary-soft)] data-[highlighted]:text-[var(--gl-primary)] data-[selected]:bg-[var(--gl-primary-soft)]/60 data-[selected]:font-semibold data-[selected]:text-[var(--gl-primary)]"
+                  className={cn(
+                    'flex cursor-pointer items-center justify-between rounded-lg font-medium text-[var(--gl-fg)] outline-none select-none transition-colors data-[highlighted]:bg-[var(--gl-primary-soft)] data-[highlighted]:text-[var(--gl-primary)] data-[selected]:bg-[var(--gl-primary-soft)]/60 data-[selected]:font-semibold data-[selected]:text-[var(--gl-primary)]',
+                    size === 'compact'
+                      ? 'gap-1 px-1.5 py-1.5 text-[11px]'
+                      : 'gap-2 px-2.5 py-2 text-xs',
+                  )}
                 >
-                  <BaseSelect.ItemText className="truncate">{opt.label}</BaseSelect.ItemText>
+                  <BaseSelect.ItemText className="min-w-0 truncate">{opt.label}</BaseSelect.ItemText>
                   <BaseSelect.ItemIndicator className="shrink-0 text-[var(--gl-primary)]">
-                    <Check className="h-3.5 w-3.5" />
+                    <Check className={size === 'compact' ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
                   </BaseSelect.ItemIndicator>
                 </BaseSelect.Item>
               ))}

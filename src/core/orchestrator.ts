@@ -36,6 +36,7 @@ import { classifySelection } from '../linguistics/classifier';
 import { detectLanguage } from '../linguistics/lang-detect';
 import { deinflectEn } from '../linguistics/deinflect-en';
 import { deinflectJa } from '../linguistics/deinflect-ja';
+import { toSimplifiedChinese, toTraditionalChinese } from '../linguistics/zh-normalizer';
 
 export interface OrchestratorCallbacks {
   onPartial?: (partial: Partial<LookupResponse>) => void;
@@ -114,18 +115,9 @@ export class LookupOrchestrator {
 
     // 1. Language detection (honoring explicit user override first)
     let sourceLang: ConcreteLang;
-    let isAmbiguousKanji = false;
 
     if (req.sourceLangOverride) {
       sourceLang = req.sourceLangOverride;
-      const detected = detectLanguage({
-        text: req.text,
-        contextSentence: req.contextSentence,
-        pageLang: req.pageLang,
-        tabLangHint,
-        targetLang,
-      });
-      isAmbiguousKanji = detected.isAmbiguousKanji;
     } else {
       let builtInLang = req.windowCapabilities?.builtInDetectedLang;
       let builtInConf = req.windowCapabilities?.builtInDetectedConfidence;
@@ -169,17 +161,15 @@ export class LookupOrchestrator {
         builtInDetectedConfidence: builtInConf,
       });
       sourceLang = detected.lang;
-      isAmbiguousKanji = detected.isAmbiguousKanji;
     }
 
     // 2. Single-word vs multi-word classification
-    // When source and target share the same base language, ONLY dictionary mode is available.
+    // Users can always override mode; when omitted (e.g. hover popover), heuristically choose initial mode.
     const classification = classifySelection(req.text, toBaseLang(sourceLang));
     const query = classification.normalizedText || req.text.trim();
     const sameBaseLang = isSameBaseLang(sourceLang, targetLang);
-    const desiredMode: LookupMode = sameBaseLang
-      ? 'dictionary'
-      : req.modeOverride ?? classification.initialMode;
+    const desiredMode: LookupMode =
+      req.modeOverride ?? (sameBaseLang ? 'dictionary' : classification.initialMode);
 
     // 3. Pre-compute morphological candidates for EN / JA
     const candidates: InflectionInfo[] =
@@ -200,13 +190,9 @@ export class LookupOrchestrator {
       throw new ProviderError('orchestrator', 'ABORTED', 'Lookup aborted');
     }
 
-    // 5. Execute requested mode
+    // 5. Execute requested mode (bilingual vs monolingual is inferred strictly from sourceLang & targetLang)
     if (desiredMode === 'dictionary') {
-      const dictMode: 'bilingual' | 'monolingual' =
-        req.monolingualTab || isSameBaseLang(sourceLang, targetLang)
-          ? 'monolingual'
-          : 'bilingual';
-
+      const dictMode: 'bilingual' | 'monolingual' = sameBaseLang ? 'monolingual' : 'bilingual';
       const effectiveTarget: ConcreteLang =
         dictMode === 'monolingual' ? sourceLang : targetLang;
 
@@ -225,75 +211,25 @@ export class LookupOrchestrator {
       });
 
       if (entries.length > 0) {
-        let monolingualEntries: DictionaryEntry[] | undefined;
-        if (dictMode === 'bilingual' && settings.eagerMonolingualTab && !signal.aborted) {
-          monolingualEntries = await this.lookupDictionary({
-            word: query,
-            candidates,
-            sourceLang,
-            targetLang: sourceLang,
-            mode: 'monolingual',
-            settings,
-            secretsMap,
-            signal,
-          }).catch(() => []);
-        }
-
         return {
           requestId: req.requestId,
           query,
           mode: 'dictionary',
           sourceLang,
           targetLang,
-          isAmbiguousKanji,
           dictionaryEntries: entries,
-          monolingualEntries,
           savedItem,
           timingMs: Date.now() - startTime,
         };
       }
 
-      // Auto-fallback to Translation mode if no dictionary entry exists (unless explicit monolingual tab)
-      if (!req.monolingualTab && !isSameBaseLang(sourceLang, targetLang)) {
-        const translation = await this.executeTranslation({
-          text: query,
-          sourceLang,
-          targetLang,
-          contextSentence: req.contextSentence,
-          settings,
-          secretsMap,
-          signal,
-          callbacks,
-        });
-
-        return {
-          requestId: req.requestId,
-          query,
-          mode: 'translation',
-          fallbackFrom: 'dictionary',
-          sourceLang,
-          targetLang,
-          isAmbiguousKanji,
-          dictionaryEntries: [],
-          translation: translation ?? undefined,
-          savedItem,
-          error: translation
-            ? undefined
-            : {
-                code: 'NOT_FOUND',
-                message: 'No dictionary entry found and translation providers unavailable.',
-              },
-          timingMs: Date.now() - startTime,
-        };
-      }
-
+      // Stay in dictionary mode when no entry exists; user can switch to translation manually
       return {
         requestId: req.requestId,
         query,
         mode: 'dictionary',
         sourceLang,
         targetLang,
-        isAmbiguousKanji,
         dictionaryEntries: [],
         savedItem,
         error: { code: 'NOT_FOUND', message: `No dictionary entry found for "${query}".` },
@@ -302,6 +238,50 @@ export class LookupOrchestrator {
     }
 
     // Translation mode
+    if (sourceLang === targetLang) {
+      return {
+        requestId: req.requestId,
+        query: req.text.trim(),
+        mode: 'translation',
+        sourceLang,
+        targetLang,
+        dictionaryEntries: [],
+        savedItem,
+        error: {
+          code: 'SAME_LANGUAGE',
+          message: 'Source and target languages are identical. Choose a different target language to translate.',
+        },
+        timingMs: Date.now() - startTime,
+      };
+    }
+
+    // Direct local S↔T conversion when translating between Simplified & Traditional Chinese
+    if (sameBaseLang && toBaseLang(sourceLang) === 'zh') {
+      const text = req.text.trim();
+      const converted =
+        targetLang === 'zh-Hant' ? toTraditionalChinese(text) : toSimplifiedChinese(text);
+      return {
+        requestId: req.requestId,
+        query: text,
+        mode: 'translation',
+        sourceLang,
+        targetLang,
+        dictionaryEntries: [],
+        translation: {
+          sourceText: text,
+          translatedText: converted,
+          detectedSourceLang: sourceLang,
+          targetLang,
+          providerId: 'opencc-local',
+          providerLabel: 'OpenCC',
+          sourceLocality: 'on-device-ai',
+          fetchedAt: Date.now(),
+        },
+        savedItem,
+        timingMs: Date.now() - startTime,
+      };
+    }
+
     const translation = await this.executeTranslation({
       text: req.text.trim(),
       sourceLang,
@@ -319,7 +299,6 @@ export class LookupOrchestrator {
       mode: 'translation',
       sourceLang,
       targetLang,
-      isAmbiguousKanji,
       dictionaryEntries: [],
       translation: translation ?? undefined,
       savedItem,

@@ -34,15 +34,6 @@ export default defineConfig({
       'http://localhost/*',
       'http://127.0.0.1/*',
     ],
-    commands: {
-      'lookup-selection': {
-        suggested_key: {
-          default: 'Alt+D',
-          mac: 'Alt+D',
-        },
-        description: 'Look up currently selected text in Glossa',
-      },
-    },
     options_ui: {
       page: 'settings.html',
       open_in_tab: true,

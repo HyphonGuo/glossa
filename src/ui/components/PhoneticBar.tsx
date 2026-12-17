@@ -20,7 +20,7 @@ export function PhoneticBar({ headword, phonetics, onPlayAudio }: PhoneticBarPro
           variant="soft"
           size="xs"
           onClick={() => onPlayAudio(primaryAudio, false)}
-          title={`Pronounce "${headword}" (A)`}
+          title={`Pronounce "${headword}"`}
           className="h-6 px-2 font-semibold"
         >
           <Volume2 className="h-3.5 w-3.5" />
@@ -30,7 +30,7 @@ export function PhoneticBar({ headword, phonetics, onPlayAudio }: PhoneticBarPro
           variant="outline"
           size="xs"
           onClick={() => onPlayAudio(undefined, true)}
-          title="Slow pronunciation 0.7x (Shift+A)"
+          title="Slow pronunciation 0.7x"
           className="h-6 px-1.5 text-[11px] text-[var(--gl-fg-secondary)]"
         >
           0.7×

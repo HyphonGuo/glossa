@@ -49,17 +49,16 @@ const gistSchema = new GitHubGistSyncProvider().configSchema;
 const webdavSchema = new WebDavSyncProvider().configSchema;
 
 const TARGET_LANG_OPTIONS: Array<SelectOption<ConcreteLang>> = [
-  { value: 'zh-Hans', label: 'Simplified Chinese (简体中文 · Default)' },
-  { value: 'zh-Hant', label: 'Traditional Chinese (繁體中文)' },
+  { value: 'zh-Hans', label: '简体中文 (Default)' },
+  { value: 'zh-Hant', label: '繁體中文' },
   { value: 'en', label: 'English' },
-  { value: 'ja', label: 'Japanese (日本語)' },
+  { value: 'ja', label: '日本語' },
 ];
 
 const TRIGGER_OPTIONS: Array<SelectOption<TriggerMode>> = [
   { value: 'icon', label: 'Show floating Glossa icon on select' },
   { value: 'instant', label: 'Open popover immediately on select' },
-  { value: 'alt-select', label: 'Hold Alt while selecting' },
-  { value: 'manual', label: 'Manual only (Alt+D / right-click)' },
+  { value: 'manual', label: 'Manual only (right-click context menu)' },
 ];
 
 const THEME_SEGMENTS: Array<{ value: ThemeMode; label: string; icon: typeof Sun }> = [
@@ -288,24 +287,6 @@ function SettingsPage() {
                       className="bg-[var(--gl-surface)]"
                     />
                   </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-4 border-t border-[var(--gl-border)] pt-3.5">
-                  <div>
-                    <div className="text-xs font-semibold text-[var(--gl-fg)]">
-                      Preload Monolingual Tab
-                    </div>
-                    <div className="text-[11px] text-[var(--gl-fg-muted)]">
-                      Fetch monolingual definitions automatically alongside bilingual lookups.
-                    </div>
-                  </div>
-                  <GlSwitch
-                    checked={settings.eagerMonolingualTab}
-                    onCheckedChange={(checked) =>
-                      void updateSettings({ eagerMonolingualTab: checked })
-                    }
-                    ariaLabel="Preload monolingual tab"
-                  />
                 </div>
               </div>
             </section>

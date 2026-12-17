@@ -226,17 +226,6 @@ export default defineBackground(() => {
     }
   });
 
-  chrome.commands?.onCommand.addListener((command) => {
-    if (command === 'lookup-selection') {
-      void chrome.tabs.query({ active: true, currentWindow: true }).then((tabs) => {
-        const tabId = tabs[0]?.id;
-        if (tabId) {
-          void chrome.tabs.sendMessage(tabId, { type: 'CONTENT_TRIGGER_LOOKUP' }).catch(() => {});
-        }
-      });
-    }
-  });
-
   // Streaming Port for lookups with AbortController cancellation
   chrome.runtime.onConnect.addListener((port) => {
     if (port.name !== LOOKUP_PORT_NAME) return;
