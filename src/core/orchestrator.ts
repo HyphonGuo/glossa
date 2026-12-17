@@ -379,9 +379,10 @@ export class LookupOrchestrator {
             void this.deps.cache.set(cacheKey, provider.id, entries, DICT_CACHE_TTL_MS);
           }
 
-          // Async non-blocking audio enrichment: EN->ZH served by offline ECDICT gets audio from dictionaryapi.dev
+          // Async non-blocking audio enrichment: offline EN lookups get audio from dictionaryapi.dev
           if (
-            provider.id === 'ecdict-offline' &&
+            provider.id === 'offline-dict' &&
+            toBaseLang(params.sourceLang) === 'en' &&
             params.onEnrichment &&
             entries[0] &&
             !entries[0].phonetics.some((p) => Boolean(p.audioUrl))

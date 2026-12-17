@@ -11,7 +11,7 @@ import type {
   ProviderHealth,
 } from './provider-types';
 import type { UserSettings } from './settings';
-import type { PackRecord, YomitanPackRecord } from '../storage/db';
+import type { OfflinePackId, PackRecord } from '../storage/db';
 
 export const LOOKUP_PORT_NAME = 'glossa-lookup';
 
@@ -61,9 +61,12 @@ export type RpcRequest =
   | { type: 'PLAY_AUDIO_URL'; url: string }
   | { type: 'PACKS_STATUS' }
   | { type: 'PACKS_HYDRATE_CORE' }
-  | { type: 'PACKS_IMPORT_YOMITAN'; filename: string; bytesBase64: string }
-  | { type: 'PACKS_DELETE_YOMITAN'; packId: string }
-  | { type: 'PACKS_TOGGLE_YOMITAN'; packId: string; enabled: boolean }
+  | { type: 'PACKS_DOWNLOAD'; packId: OfflinePackId }
+  | { type: 'PACKS_CANCEL_DOWNLOAD'; packId: string }
+  | { type: 'PACKS_DELETE'; packId: string }
+  | { type: 'PACKS_TOGGLE'; packId: string; enabled: boolean }
+  | { type: 'PACKS_IMPORT_ARCHIVE'; filename: string; bytesBase64: string }
+  | { type: 'CACHE_CLEAR' }
   | { type: 'SYNC_STATUS' }
   | { type: 'SYNC_NOW' }
   | { type: 'SYNC_TEST'; providerId: string }
@@ -87,11 +90,14 @@ export type RpcResponseMap = {
   VOCAB_IMPORT_JSON: { imported: number; skipped: number };
   SPEAK_TTS: { ok: boolean };
   PLAY_AUDIO_URL: { ok: boolean };
-  PACKS_STATUS: { packs: PackRecord[]; yomitanPacks: YomitanPackRecord[] };
+  PACKS_STATUS: { packs: PackRecord[] };
   PACKS_HYDRATE_CORE: { ok: true };
-  PACKS_IMPORT_YOMITAN: YomitanPackRecord;
-  PACKS_DELETE_YOMITAN: { ok: true };
-  PACKS_TOGGLE_YOMITAN: { ok: true };
+  PACKS_DOWNLOAD: { started: true };
+  PACKS_CANCEL_DOWNLOAD: { ok: true };
+  PACKS_DELETE: { ok: true };
+  PACKS_TOGGLE: { ok: true };
+  PACKS_IMPORT_ARCHIVE: PackRecord;
+  CACHE_CLEAR: { ok: true };
   SYNC_STATUS: SyncStatusDTO;
   SYNC_NOW: SyncStatusDTO;
   SYNC_TEST: ProviderHealth;

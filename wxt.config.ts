@@ -19,7 +19,7 @@ export default defineConfig({
     short_name: 'Glossa',
     description:
       'Offline-first translator, dictionary, and vocabulary extension for Chinese, English, and Japanese.',
-    permissions: ['storage', 'alarms', 'offscreen', 'tts', 'contextMenus'],
+    permissions: ['storage', 'unlimitedStorage', 'alarms', 'offscreen', 'tts', 'contextMenus'],
     host_permissions: [
       'https://api.dictionaryapi.dev/*',
       'https://freedictionaryapi.com/*',

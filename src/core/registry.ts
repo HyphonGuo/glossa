@@ -23,31 +23,31 @@ export function getDefaultDictionaryChain(
   const tgt = toBaseLang(targetLang);
 
   if (mode === 'monolingual' || isSameBaseLang(sourceLang, targetLang)) {
-    if (src === 'en') return ['dictionaryapi-dev', 'ecdict-offline', 'freedictionaryapi', 'wiktionary'];
-    if (src === 'zh') return ['moedict', 'wiktionary', 'cedict-offline'];
-    if (src === 'ja') return ['yomitan-offline', 'wiktionary', 'jotoba'];
+    if (src === 'en') return ['offline-dict', 'dictionaryapi-dev', 'freedictionaryapi', 'wiktionary'];
+    if (src === 'zh') return ['offline-dict', 'moedict', 'wiktionary'];
+    if (src === 'ja') return ['offline-dict', 'wiktionary', 'jotoba'];
   }
 
   if (src === 'en' && tgt === 'zh') {
-    return ['ecdict-offline', 'yomitan-offline', 'freedictionaryapi'];
+    return ['offline-dict', 'freedictionaryapi'];
   }
   if (src === 'zh' && tgt === 'en') {
-    return ['cedict-offline', 'yomitan-offline', 'freedictionaryapi', 'wiktionary'];
+    return ['offline-dict', 'freedictionaryapi', 'wiktionary'];
   }
   if (src === 'ja' && tgt === 'en') {
-    return ['yomitan-offline', 'jotoba', 'jisho', 'wiktionary'];
+    return ['offline-dict', 'jotoba', 'jisho', 'wiktionary'];
   }
   if (src === 'ja' && tgt === 'zh') {
-    return ['yomitan-offline', 'jotoba', 'wiktionary', 'jisho'];
+    return ['offline-dict', 'jotoba', 'wiktionary', 'jisho'];
   }
   if (src === 'en' && tgt === 'ja') {
-    return ['yomitan-offline', 'jotoba', 'wiktionary'];
+    return ['offline-dict', 'jotoba', 'wiktionary'];
   }
   if (src === 'zh' && tgt === 'ja') {
-    return ['yomitan-offline', 'jotoba', 'wiktionary'];
+    return ['offline-dict', 'jotoba', 'wiktionary'];
   }
 
-  return ['yomitan-offline', 'freedictionaryapi', 'wiktionary'];
+  return ['offline-dict', 'freedictionaryapi', 'wiktionary'];
 }
 
 export class ProviderRegistry {

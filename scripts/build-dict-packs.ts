@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { gzipSync, strToU8 } from 'fflate';
-import type { CedictRecord, EcdictRecord } from '../src/storage/db';
+import type { RawCedictStarterRow, RawEcdictStarterRow } from '../src/storage/offline-parsers';
 import { parseEcdictExchange } from '../src/linguistics/deinflect-en';
 
 const OUT_DIR = resolve(process.cwd(), 'public/packs');
@@ -45,10 +45,10 @@ function parseCsvLine(line: string): string[] {
   return fields;
 }
 
-function buildEcdictFromCsv(csvPath: string, full: boolean): EcdictRecord[] {
+function buildEcdictFromCsv(csvPath: string, full: boolean): RawEcdictStarterRow[] {
   const text = readFileSync(csvPath, 'utf8');
   const lines = text.split(/\r?\n/);
-  const records: EcdictRecord[] = [];
+  const records: RawEcdictStarterRow[] = [];
 
   for (let i = 1; i < lines.length; i++) {
     const line = lines[i];
@@ -99,10 +99,10 @@ function buildEcdictFromCsv(csvPath: string, full: boolean): EcdictRecord[] {
   return records;
 }
 
-function buildCedictFromFile(filePath: string): CedictRecord[] {
+function buildCedictFromFile(filePath: string): RawCedictStarterRow[] {
   const text = readFileSync(filePath, 'utf8');
   const lines = text.split(/\r?\n/);
-  const records: CedictRecord[] = [];
+  const records: RawCedictStarterRow[] = [];
   const regex = /^(\S+)\s+(\S+)\s+\[([^\]]+)\]\s+\/(.+)\/\s*$/;
 
   for (const line of lines) {
@@ -122,7 +122,7 @@ function buildCedictFromFile(filePath: string): CedictRecord[] {
   return records;
 }
 
-const STARTER_ECDICT: EcdictRecord[] = [
+const STARTER_ECDICT: RawEcdictStarterRow[] = [
   {
     wordLower: 'ephemeral',
     headword: 'ephemeral',
@@ -229,7 +229,7 @@ const STARTER_ECDICT: EcdictRecord[] = [
   },
 ];
 
-const STARTER_CEDICT: CedictRecord[] = [
+const STARTER_CEDICT: RawCedictStarterRow[] = [
   { simplified: '学习', traditional: '學習', pinyin: 'xue2 xi2', glosses: ['to learn', 'to study'] },
   { simplified: '语言', traditional: '語言', pinyin: 'yu3 yan2', glosses: ['language', 'speech'] },
   { simplified: '翻译', traditional: '翻譯', pinyin: 'fan1 yi4', glosses: ['to translate', 'to interpret', 'translator', 'translation'] },

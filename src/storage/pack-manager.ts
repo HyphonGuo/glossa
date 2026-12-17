@@ -1,29 +1,50 @@
-import { gunzipSync, strFromU8, unzipSync } from 'fflate';
+import { gunzipSync, strFromU8 } from 'fflate';
 import {
   getDb,
-  type CedictRecord,
-  type EcdictRecord,
+  type EnDictRecord,
   type GlossaDB,
+  type JaDictRecord,
+  type OfflinePackId,
   type PackRecord,
-  type YomitanMetaRecord,
-  type YomitanPackRecord,
-  type YomitanTermRecord,
+  type ZhDictRecord,
 } from './db';
+import { getOfflinePackSpec, OFFLINE_PACK_CATALOG } from './offline-catalog';
+import {
+  cedictRecordToStandardized,
+  ecdictRecordToStandardized,
+  extractYomitanGlossText,
+  mergeKaikkiEnJaZip,
+  parseCedictText,
+  parseEcdictCsvRow,
+  parseEjdictTxtZip,
+  parseKaikkiEnIpaZip,
+  parseKanjidicZip,
+  parseKanjiumPitchZip,
+  parseMoedictRevisedEntries,
+  parseOewnZip,
+  parseYomitanArchiveToStandardized,
+  parseYomitanZipToJa,
+  parseYomitanZipToZh,
+  type RawCedictStarterRow,
+  type RawEcdictStarterRow,
+} from './offline-parsers';
 
-const CHUNK_SIZE = 2500;
+export { extractYomitanGlossText };
 
-export const CORE_PACKS = [
+const CHUNK_SIZE = 3500;
+
+export const BUNDLED_STARTER_PACKS = [
   {
-    packId: 'ecdict-core',
-    version: '1.0.0',
+    packId: 'en-zh' as const,
+    version: '1.0.0-starter',
     assetPath: 'packs/ecdict-core.jsonl.gz',
-    table: 'ecdict' as const,
+    kind: 'ecdict' as const,
   },
   {
-    packId: 'cedict-full',
-    version: '1.0.0',
+    packId: 'zh-en' as const,
+    version: '1.0.0-starter',
     assetPath: 'packs/cedict-full.jsonl.gz',
-    table: 'cedict' as const,
+    kind: 'cedict' as const,
   },
 ];
 
@@ -35,125 +56,210 @@ export async function sha256Hex(bytes: Uint8Array): Promise<string> {
     .join('');
 }
 
-/**
- * Safely extracts strictly plain text from a Yomitan glossary item
- * (supports string, text node, structured-content JSON tree, or legacy array).
- * Never preserves raw HTML, scripts, event attributes, or CSS URLs.
- */
-export function extractYomitanGlossText(node: unknown, depth = 0): string {
-  if (depth > 16 || node == null) return '';
-  if (typeof node === 'string') return node;
-  if (typeof node === 'number' || typeof node === 'boolean') return String(node);
-
-  if (Array.isArray(node)) {
-    return node
-      .map((child) => extractYomitanGlossText(child, depth + 1))
-      .filter(Boolean)
-      .join(' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-  }
-
-  if (typeof node === 'object') {
-    const obj = node as Record<string, unknown>;
-    if (obj.type === 'text' && typeof obj.text === 'string') {
-      return obj.text;
-    }
-    if (obj.type === 'structured-content') {
-      return extractYomitanGlossText(obj.content, depth + 1);
-    }
-    // Skip untrusted tags like img/style/script/link
-    const tag = typeof obj.tag === 'string' ? obj.tag.toLowerCase() : '';
-    if (tag === 'script' || tag === 'style' || tag === 'img' || tag === 'iframe') {
-      return '';
-    }
-    // Skip furigana <rt> when flattening plain gloss text to avoid duplicated readings
-    if (tag === 'rt' || tag === 'rp') {
-      return '';
-    }
-    if ('content' in obj) {
-      return extractYomitanGlossText(obj.content, depth + 1);
-    }
-    if (typeof obj.text === 'string') {
-      return obj.text;
-    }
-  }
-
-  return '';
+function formatMb(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function normalizeYomitanLang(code?: string): 'ja' | 'zh-Hans' | 'zh-Hant' | 'en' {
-  const lower = (code ?? '').toLowerCase();
-  if (lower.startsWith('zh')) {
-    return lower.includes('hant') || lower.includes('tw') ? 'zh-Hant' : 'zh-Hans';
+async function fetchBytesWithProgress(
+  url: string,
+  signal: AbortSignal,
+  approxUncompressedBytes: number | undefined,
+  onProgress: (loaded: number, total: number | null, estimated: boolean) => void,
+): Promise<{ chunks: Uint8Array[]; byteLength: number }> {
+  const res = await fetch(url, { signal });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status} downloading ${new URL(url).hostname}`);
   }
-  if (lower.startsWith('en')) return 'en';
-  return 'ja';
+  const encoding = res.headers.get('content-encoding');
+  const contentLengthHeader = res.headers.get('content-length');
+  const rawLen = contentLengthHeader ? Number(contentLengthHeader) : null;
+  const isEncodedText = Boolean(encoding && encoding !== 'identity');
+  const total =
+    !isEncodedText && rawLen && rawLen > 0
+      ? rawLen
+      : approxUncompressedBytes ?? (rawLen && rawLen > 0 ? rawLen : null);
+  const estimated = isEncodedText || !rawLen;
+
+  if (!res.body) {
+    const arr = new Uint8Array(await res.arrayBuffer());
+    onProgress(arr.byteLength, arr.byteLength, false);
+    return { chunks: [arr], byteLength: arr.byteLength };
+  }
+
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let loaded = 0;
+  let lastEmit = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      chunks.push(value);
+      loaded += value.byteLength;
+      const now = Date.now();
+      if (now - lastEmit >= 120) {
+        lastEmit = now;
+        onProgress(loaded, total, estimated);
+      }
+    }
+  }
+  onProgress(loaded, loaded, false);
+  return { chunks, byteLength: loaded };
+}
+
+function concatChunks(chunks: Uint8Array[], byteLength: number): Uint8Array {
+  if (chunks.length === 1) return chunks[0]!;
+  const combined = new Uint8Array(byteLength);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return combined;
 }
 
 export class DictionaryPackManager {
   private hydrating = false;
+  private activeDownloads = new Map<string, AbortController>();
 
-  constructor(private readonly dbProvider: () => GlossaDB = getDb) {}
+  constructor(
+    private readonly dbProvider: () => GlossaDB = getDb,
+    private readonly onProgress?: (record: PackRecord) => void,
+  ) {}
 
-  async getStatus(): Promise<{ packs: PackRecord[]; yomitanPacks: YomitanPackRecord[] }> {
+  async getStatus(): Promise<{ packs: PackRecord[] }> {
     const db = this.dbProvider();
-    const [packs, yomitanPacks] = await Promise.all([
-      db.dictionary_packs.toArray(),
-      db.yomitan_packs.orderBy('priority').toArray(),
-    ]);
-    return { packs, yomitanPacks };
+    const packs = await db.dictionary_packs.orderBy('priority').toArray();
+
+    const normalizedPacks = packs.map((p) => {
+      if (
+        (p.status === 'downloading' || p.status === 'parsing' || p.status === 'indexing') &&
+        !this.activeDownloads.has(p.packId) &&
+        !this.hydrating
+      ) {
+        return { ...p, status: 'error' as const, errorMessage: 'Download interrupted — retry.' };
+      }
+      return p;
+    });
+
+    return { packs: normalizedPacks };
   }
 
+  private async upsertCatalogPackMeta(
+    packId: OfflinePackId,
+    patch: Partial<PackRecord> & { status: PackRecord['status'] },
+  ): Promise<PackRecord> {
+    const db = this.dbProvider();
+    const spec = getOfflinePackSpec(packId);
+    const prev = await db.dictionary_packs.get(packId);
+    const catalogIndex = OFFLINE_PACK_CATALOG.findIndex((c) => c.packId === packId);
+
+    const record: PackRecord = {
+      packId,
+      title: patch.title ?? prev?.title ?? spec?.title ?? packId,
+      origin: 'catalog',
+      category: spec?.category ?? prev?.category ?? 'dictionary',
+      sourceLang: spec?.sourceBase ?? prev?.sourceLang ?? 'en',
+      targetLang: spec?.targetBase ?? prev?.targetLang,
+      version: patch.version ?? prev?.version ?? '1.0.0',
+      tier: patch.tier ?? prev?.tier,
+      enabled: patch.enabled ?? prev?.enabled ?? true,
+      priority: patch.priority ?? prev?.priority ?? (catalogIndex >= 0 ? catalogIndex + 100 : 200),
+      status: patch.status,
+      downloadPct: 'downloadPct' in patch ? patch.downloadPct : prev?.downloadPct,
+      downloadDetail: 'downloadDetail' in patch ? patch.downloadDetail : prev?.downloadDetail,
+      indexPct: 'indexPct' in patch ? patch.indexPct : prev?.indexPct,
+      indexDetail: 'indexDetail' in patch ? patch.indexDetail : prev?.indexDetail,
+      entryCount: patch.entryCount ?? prev?.entryCount ?? 0,
+      byteSize: patch.byteSize ?? prev?.byteSize,
+      attribution:
+        patch.attribution ??
+        prev?.attribution ??
+        (spec ? `${spec.title} (${spec.license})` : undefined),
+      installedAt: patch.installedAt ?? prev?.installedAt ?? Date.now(),
+      errorMessage: 'errorMessage' in patch ? patch.errorMessage : prev?.errorMessage,
+    };
+
+    await db.dictionary_packs.put(record);
+    this.onProgress?.(record);
+    return record;
+  }
+
+  /**
+   * Hydrates the tiny bundled starter seeds for EN->ZH and ZH->EN into standardized
+   * `dict_en` / `dict_zh` tables on first install (never overwrites a downloaded Full pack).
+   */
   async hydrateBundledCorePacks(): Promise<void> {
     if (this.hydrating) return;
     this.hydrating = true;
     try {
       const db = this.dbProvider();
-      for (const spec of CORE_PACKS) {
-        const existing = await db.dictionary_packs.get(spec.packId);
-        if (existing && existing.status === 'ready' && existing.version === spec.version) {
+      for (const starter of BUNDLED_STARTER_PACKS) {
+        const existing = await db.dictionary_packs.get(starter.packId);
+        if (existing && existing.status === 'ready') {
           continue;
         }
-        // If ecdict-full is already installed and ready, do not overwrite it with ecdict-core
-        if (spec.packId === 'ecdict-core') {
-          const full = await db.dictionary_packs.get('ecdict-full');
-          if (full && full.status === 'ready') continue;
-        }
 
-        await db.dictionary_packs.put({
-          packId: spec.packId,
-          version: spec.version,
-          status: 'hydrating',
+        await this.upsertCatalogPackMeta(starter.packId, {
+          version: starter.version,
+          tier: 'starter',
+          status: 'indexing',
+          downloadPct: 100,
+          downloadDetail: 'Bundled',
+          indexPct: 10,
+          indexDetail: 'Indexing bundled starter pack…',
           entryCount: 0,
-          installedAt: Date.now(),
+          errorMessage: undefined,
         });
 
         try {
-          const url = chrome.runtime.getURL(spec.assetPath);
+          const url = chrome.runtime.getURL(starter.assetPath);
           const res = await fetch(url);
-          if (!res.ok) {
-            throw new Error(`Asset fetch failed (${res.status}) for ${spec.assetPath}`);
-          }
+          if (!res.ok) throw new Error(`Starter fetch failed (${res.status})`);
           const gzBytes = new Uint8Array(await res.arrayBuffer());
-          const sha256 = await sha256Hex(gzBytes);
-          const count = await this.importGzippedJsonl(spec.table, gzBytes);
+          const rawText = strFromU8(gunzipSync(gzBytes));
+          const lines = rawText.split('\n').map((l) => l.trim()).filter(Boolean);
 
-          await db.dictionary_packs.put({
-            packId: spec.packId,
-            version: spec.version,
+          let count = 0;
+          if (starter.kind === 'ecdict') {
+            await db.dict_en.where('packId').equals('en-zh').delete();
+            const batch: EnDictRecord[] = [];
+            for (const line of lines) {
+              const rec = ecdictRecordToStandardized(JSON.parse(line) as RawEcdictStarterRow, 'en-zh');
+              if (rec) batch.push(rec);
+            }
+            if (batch.length > 0) await db.dict_en.bulkAdd(batch);
+            count = batch.length;
+          } else {
+            await db.dict_zh.where('packId').equals('zh-en').delete();
+            const batch: ZhDictRecord[] = [];
+            for (const line of lines) {
+              const rec = cedictRecordToStandardized(JSON.parse(line) as RawCedictStarterRow, 'zh-en');
+              if (rec) batch.push(rec);
+            }
+            if (batch.length > 0) await db.dict_zh.bulkAdd(batch);
+            count = batch.length;
+          }
+
+          await this.upsertCatalogPackMeta(starter.packId, {
+            version: starter.version,
+            tier: 'starter',
             status: 'ready',
+            downloadPct: 100,
+            downloadDetail: undefined,
+            indexPct: 100,
+            indexDetail: undefined,
             entryCount: count,
-            sha256,
+            byteSize: gzBytes.byteLength,
             installedAt: Date.now(),
+            errorMessage: undefined,
           });
         } catch (err) {
-          await db.dictionary_packs.put({
-            packId: spec.packId,
-            version: spec.version,
+          await this.upsertCatalogPackMeta(starter.packId, {
+            version: starter.version,
+            tier: 'starter',
             status: 'error',
-            entryCount: 0,
-            installedAt: Date.now(),
             errorMessage: err instanceof Error ? err.message : String(err),
           });
         }
@@ -163,253 +269,433 @@ export class DictionaryPackManager {
     }
   }
 
-  /**
-   * Downloads and installs an on-demand remote full pack (e.g., ecdict-full) with mandatory SHA-256 verification.
-   */
-  async installRemotePack(params: {
-    packId: string;
-    version: string;
-    url: string;
-    expectedSha256: string;
-    table: 'ecdict' | 'cedict';
-  }): Promise<PackRecord> {
-    const db = this.dbProvider();
-    await db.dictionary_packs.put({
-      packId: params.packId,
-      version: params.version,
-      status: 'hydrating',
-      entryCount: 0,
-      installedAt: Date.now(),
-    });
-
-    try {
-      const res = await fetch(params.url);
-      if (!res.ok) throw new Error(`HTTP ${res.status} downloading ${params.packId}`);
-      const bytes = new Uint8Array(await res.arrayBuffer());
-      const actualHash = await sha256Hex(bytes);
-      if (actualHash.toLowerCase() !== params.expectedSha256.toLowerCase()) {
-        throw new Error(`SHA-256 mismatch for ${params.packId}`);
-      }
-      const count = await this.importGzippedJsonl(params.table, bytes);
-      const record: PackRecord = {
-        packId: params.packId,
-        version: params.version,
-        status: 'ready',
-        entryCount: count,
-        sha256: actualHash,
-        installedAt: Date.now(),
-      };
-      await db.dictionary_packs.put(record);
-      return record;
-    } catch (err) {
-      const record: PackRecord = {
-        packId: params.packId,
-        version: params.version,
-        status: 'error',
-        entryCount: 0,
-        installedAt: Date.now(),
-        errorMessage: err instanceof Error ? err.message : String(err),
-      };
-      await db.dictionary_packs.put(record);
-      throw err;
+  cancelDownload(packId: string): void {
+    const ctrl = this.activeDownloads.get(packId);
+    if (ctrl) {
+      ctrl.abort(new Error('Cancelled by user'));
+      this.activeDownloads.delete(packId);
     }
   }
 
-  async importGzippedJsonl(table: 'ecdict' | 'cedict', gzBytes: Uint8Array): Promise<number> {
+  /**
+   * Uniformly deletes any catalog dictionary, enrichment pack, or user-imported archive
+   * across all provider-agnostic IndexedDB tables.
+   */
+  async deletePack(packId: string): Promise<void> {
+    this.cancelDownload(packId);
     const db = this.dbProvider();
-    const rawText = strFromU8(gunzipSync(gzBytes));
-    const lines = rawText.split('\n');
+    await db.transaction(
+      'rw',
+      [
+        db.dictionary_packs,
+        db.dict_en,
+        db.dict_zh,
+        db.dict_ja,
+        db.en_phonetics,
+        db.ja_pitch_accents,
+        db.ja_kanji,
+        db.word_frequencies,
+      ],
+      async () => {
+        await Promise.all([
+          db.dict_en.where('packId').equals(packId).delete(),
+          db.dict_zh.where('packId').equals(packId).delete(),
+          db.dict_ja.where('packId').equals(packId).delete(),
+          db.en_phonetics.where('packId').equals(packId).delete(),
+          db.ja_pitch_accents.where('packId').equals(packId).delete(),
+          db.ja_kanji.where('packId').equals(packId).delete(),
+          db.word_frequencies.where('packId').equals(packId).delete(),
+          db.dictionary_packs.delete(packId),
+        ]);
+      },
+    );
+  }
 
-    if (table === 'cedict') {
-      await db.cedict.clear();
+  async setPackEnabled(packId: string, enabled: boolean): Promise<void> {
+    await this.dbProvider().dictionary_packs.update(packId, { enabled });
+  }
+
+  /**
+   * Direct upstream download (Step 1: 0–100%) followed by one-time normalization &
+   * chunked indexing (Step 2: 0–100%) into Glossa's provider-agnostic IndexedDB tables.
+   */
+  async downloadPack(packId: OfflinePackId): Promise<PackRecord> {
+    const spec = getOfflinePackSpec(packId);
+    if (!spec) throw new Error(`Unknown offline pack: ${packId}`);
+
+    if (this.activeDownloads.has(packId)) {
+      const existing = await this.dbProvider().dictionary_packs.get(packId);
+      if (existing) return existing;
     }
 
-    let total = 0;
-    let ecdictBatch: EcdictRecord[] = [];
-    let cedictBatch: CedictRecord[] = [];
+    const controller = new AbortController();
+    this.activeDownloads.set(packId, controller);
 
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(trimmed);
-      } catch {
-        continue;
+    const db = this.dbProvider();
+    const version = new Date().toISOString().slice(0, 10);
+
+    await this.upsertCatalogPackMeta(packId, {
+      version,
+      tier: 'full',
+      status: 'downloading',
+      downloadPct: 0,
+      downloadDetail: 'Connecting…',
+      indexPct: 0,
+      indexDetail: 'Waiting for download…',
+      errorMessage: undefined,
+    });
+
+    try {
+      let entryCount = 0;
+      let totalBytes = 0;
+
+      if (spec.format === 'ecdict-csv') {
+        const dl = await this.downloadChunksWithStatus(
+          packId,
+          spec.downloadUrls[0]!,
+          controller.signal,
+          spec.approxUncompressedBytes,
+        );
+        totalBytes = dl.byteLength;
+        await this.markDownloadComplete(packId, totalBytes, 'Normalizing CSV rows…');
+        entryCount = await this.indexEcdictChunks(packId, dl.chunks, dl.byteLength, controller.signal);
+      } else if (spec.format === 'oewn-json-zip') {
+        const dl = await this.downloadChunksWithStatus(packId, spec.downloadUrls[0]!, controller.signal);
+        totalBytes = dl.byteLength;
+        await this.markDownloadComplete(packId, totalBytes, 'Decompressing & normalizing WordNet…');
+        const records = parseOewnZip(concatChunks(dl.chunks, dl.byteLength), packId);
+        await db.dict_en.where('packId').equals(packId).delete();
+        entryCount = await this.bulkAddChunked(packId, records, (batch) => db.dict_en.bulkAdd(batch));
+      } else if (spec.format === 'ejdict-plus-kty-en-ja') {
+        const ejDl = await this.downloadChunksWithStatus(
+          packId,
+          spec.downloadUrls[0]!,
+          controller.signal,
+          undefined,
+          0,
+          34,
+          'Part 1/2 (EJDict)',
+        );
+        const ktyDl = await this.downloadChunksWithStatus(
+          packId,
+          spec.downloadUrls[1]!,
+          controller.signal,
+          undefined,
+          34,
+          100,
+          'Part 2/2 (Kaikki)',
+        );
+        totalBytes = ejDl.byteLength + ktyDl.byteLength;
+        await this.markDownloadComplete(packId, totalBytes, 'Merging & normalizing EN→JA…');
+        const baseMap = parseEjdictTxtZip(concatChunks(ejDl.chunks, ejDl.byteLength), packId);
+        const merged = mergeKaikkiEnJaZip(baseMap, concatChunks(ktyDl.chunks, ktyDl.byteLength), packId);
+        await db.dict_en.where('packId').equals(packId).delete();
+        entryCount = await this.bulkAddChunked(packId, merged, (batch) => db.dict_en.bulkAdd(batch));
+      } else if (spec.format === 'cedict-gz') {
+        const dl = await this.downloadChunksWithStatus(packId, spec.downloadUrls[0]!, controller.signal);
+        totalBytes = dl.byteLength;
+        await this.markDownloadComplete(packId, totalBytes, 'Decompressing & normalizing CC-CEDICT…');
+        const rawText = strFromU8(gunzipSync(concatChunks(dl.chunks, dl.byteLength)));
+        const records = parseCedictText(rawText, packId);
+        await db.dict_zh.where('packId').equals(packId).delete();
+        entryCount = await this.bulkAddChunked(packId, records, (batch) => db.dict_zh.bulkAdd(batch));
+      } else if (spec.format === 'moedict-revised-json') {
+        const dl = await this.downloadChunksWithStatus(
+          packId,
+          spec.downloadUrls[0]!,
+          controller.signal,
+          spec.approxUncompressedBytes,
+        );
+        totalBytes = dl.byteLength;
+        await this.markDownloadComplete(packId, totalBytes, 'Parsing & normalizing Moedict…');
+        const parsed = JSON.parse(strFromU8(concatChunks(dl.chunks, dl.byteLength)));
+        const records = parseMoedictRevisedEntries(parsed, packId);
+        await db.dict_zh.where('packId').equals(packId).delete();
+        entryCount = await this.bulkAddChunked(packId, records, (batch) => db.dict_zh.bulkAdd(batch));
+      } else if (spec.format === 'yomitan-zh') {
+        const dl = await this.downloadChunksWithStatus(packId, spec.downloadUrls[0]!, controller.signal);
+        totalBytes = dl.byteLength;
+        await this.markDownloadComplete(packId, totalBytes, 'Decompressing & normalizing ZH→JA…');
+        const records = parseYomitanZipToZh(concatChunks(dl.chunks, dl.byteLength), packId, 'ja');
+        await db.dict_zh.where('packId').equals(packId).delete();
+        entryCount = await this.bulkAddChunked(packId, records, (batch) => db.dict_zh.bulkAdd(batch));
+      } else if (spec.format === 'yomitan-ja') {
+        const targetLang = spec.targetBase as 'en' | 'zh' | 'ja';
+        const dl = await this.downloadChunksWithStatus(packId, spec.downloadUrls[0]!, controller.signal);
+        totalBytes = dl.byteLength;
+        await this.markDownloadComplete(packId, totalBytes, `Decompressing & normalizing ${spec.title}…`);
+        const records: JaDictRecord[] = parseYomitanZipToJa(
+          concatChunks(dl.chunks, dl.byteLength),
+          packId,
+          targetLang,
+        );
+        await db.dict_ja.where('packId').equals(packId).delete();
+        entryCount = await this.bulkAddChunked(packId, records, (batch) => db.dict_ja.bulkAdd(batch));
+      } else if (spec.format === 'kanjium-pitch-zip') {
+        const dl = await this.downloadChunksWithStatus(packId, spec.downloadUrls[0]!, controller.signal);
+        totalBytes = dl.byteLength;
+        await this.markDownloadComplete(packId, totalBytes, 'Decompressing & normalizing pitch accents…');
+        const records = parseKanjiumPitchZip(concatChunks(dl.chunks, dl.byteLength), packId);
+        await db.ja_pitch_accents.where('packId').equals(packId).delete();
+        entryCount = await this.bulkAddChunked(packId, records, (batch) => db.ja_pitch_accents.bulkAdd(batch));
+      } else if (spec.format === 'kanjidic-zip') {
+        const dl = await this.downloadChunksWithStatus(packId, spec.downloadUrls[0]!, controller.signal);
+        totalBytes = dl.byteLength;
+        await this.markDownloadComplete(packId, totalBytes, 'Decompressing & normalizing Kanji metadata…');
+        const records = parseKanjidicZip(concatChunks(dl.chunks, dl.byteLength), packId);
+        await db.ja_kanji.where('packId').equals(packId).delete();
+        entryCount = await this.bulkAddChunked(packId, records, (batch) => db.ja_kanji.bulkAdd(batch));
+      } else if (spec.format === 'kty-en-ipa-zip') {
+        const dl = await this.downloadChunksWithStatus(packId, spec.downloadUrls[0]!, controller.signal);
+        totalBytes = dl.byteLength;
+        await this.markDownloadComplete(packId, totalBytes, 'Decompressing & normalizing English IPA…');
+        const records = parseKaikkiEnIpaZip(concatChunks(dl.chunks, dl.byteLength), packId);
+        await db.en_phonetics.where('packId').equals(packId).delete();
+        entryCount = await this.bulkAddChunked(packId, records, (batch) => db.en_phonetics.bulkAdd(batch));
       }
 
-      if (table === 'ecdict') {
-        const rec = parsed as EcdictRecord;
-        if (rec.wordLower && rec.headword) {
-          ecdictBatch.push(rec);
-          if (ecdictBatch.length >= CHUNK_SIZE) {
-            await db.ecdict.bulkPut(ecdictBatch);
-            total += ecdictBatch.length;
-            ecdictBatch = [];
-          }
-        }
+      return await this.upsertCatalogPackMeta(packId, {
+        version,
+        tier: 'full',
+        status: 'ready',
+        downloadPct: 100,
+        downloadDetail: formatMb(totalBytes),
+        indexPct: 100,
+        indexDetail: `${entryCount.toLocaleString()} entries indexed`,
+        entryCount,
+        byteSize: totalBytes,
+        installedAt: Date.now(),
+        errorMessage: undefined,
+      });
+    } catch (err) {
+      const cancelled = controller.signal.aborted;
+      if (cancelled) {
+        await this.deletePack(packId);
       } else {
-        const rec = parsed as CedictRecord;
-        if (rec.simplified && rec.glosses?.length) {
-          cedictBatch.push(rec);
-          if (cedictBatch.length >= CHUNK_SIZE) {
-            await db.cedict.bulkAdd(cedictBatch);
-            total += cedictBatch.length;
-            cedictBatch = [];
-          }
-        }
+        await this.upsertCatalogPackMeta(packId, {
+          status: 'error',
+          errorMessage: err instanceof Error ? err.message : String(err),
+        });
       }
+      throw err;
+    } finally {
+      this.activeDownloads.delete(packId);
     }
+  }
 
-    if (ecdictBatch.length > 0) {
-      await db.ecdict.bulkPut(ecdictBatch);
-      total += ecdictBatch.length;
-    }
-    if (cedictBatch.length > 0) {
-      await db.cedict.bulkAdd(cedictBatch);
-      total += cedictBatch.length;
-    }
+  private async markDownloadComplete(
+    packId: OfflinePackId,
+    totalBytes: number,
+    parseLabel: string,
+  ): Promise<void> {
+    const spec = getOfflinePackSpec(packId);
+    const downloadDetail = spec?.uncompressedSizeLabel
+      ? `${formatMb(totalBytes)} uncompressed · ${spec.approxSizeLabel} transfer`
+      : formatMb(totalBytes);
+    await this.upsertCatalogPackMeta(packId, {
+      status: 'parsing',
+      downloadPct: 100,
+      downloadDetail,
+      indexPct: 0,
+      indexDetail: parseLabel,
+    });
+  }
 
+  private async downloadChunksWithStatus(
+    packId: OfflinePackId,
+    url: string,
+    signal: AbortSignal,
+    approxUncompressedBytes?: number,
+    startPct = 0,
+    endPct = 100,
+    label?: string,
+  ): Promise<{ chunks: Uint8Array[]; byteLength: number }> {
+    const spec = getOfflinePackSpec(packId);
+    return fetchBytesWithProgress(url, signal, approxUncompressedBytes, (loaded, total, estimated) => {
+      const rawRatio = total && total > 0 ? Math.min(estimated ? 0.99 : 1, loaded / total) : 0;
+      const pct = Math.round(startPct + rawRatio * (endPct - startPct));
+      const sizeStr = total
+        ? `${formatMb(loaded)} / ${estimated ? '~' : ''}${formatMb(total)}`
+        : formatMb(loaded);
+      const suffix = spec?.uncompressedSizeLabel ? ` uncompressed (${spec.approxSizeLabel} transfer)` : '';
+      const detail = label ? `${label} · ${sizeStr}${suffix}` : `${sizeStr}${suffix}`;
+      void this.upsertCatalogPackMeta(packId, {
+        status: 'downloading',
+        downloadPct: pct,
+        downloadDetail: detail,
+        indexPct: 0,
+        indexDetail: 'Waiting for download…',
+      });
+    });
+  }
+
+  private async bulkAddChunked<T>(
+    packId: OfflinePackId,
+    items: T[],
+    writer: (batch: T[]) => Promise<unknown>,
+  ): Promise<number> {
+    const total = items.length;
+    if (total === 0) return 0;
+
+    await this.upsertCatalogPackMeta(packId, {
+      status: 'indexing',
+      downloadPct: 100,
+      indexPct: 0,
+      indexDetail: `0 / ${total.toLocaleString()} entries`,
+      entryCount: 0,
+    });
+
+    for (let i = 0; i < total; i += CHUNK_SIZE) {
+      if (this.activeDownloads.get(packId)?.signal.aborted) {
+        throw new Error('Cancelled by user');
+      }
+      const slice = items.slice(i, i + CHUNK_SIZE);
+      await writer(slice);
+      const indexed = Math.min(total, i + slice.length);
+      const pct = Math.min(100, Math.round((indexed / total) * 100));
+      await this.upsertCatalogPackMeta(packId, {
+        status: 'indexing',
+        downloadPct: 100,
+        indexPct: pct,
+        indexDetail: `${indexed.toLocaleString()} / ${total.toLocaleString()} entries`,
+        entryCount: indexed,
+      });
+    }
     return total;
   }
 
   /**
-   * Imports a standard Yomitan / Yomichan `.zip` dictionary archive into IndexedDB safely.
+   * Streams already-downloaded ECDICT CSV chunks line-by-line into `dict_en`
+   * reporting true 0–100% indexing progress while keeping peak JS object memory low.
    */
-  async importYomitanZip(zipBytes: Uint8Array, fallbackName = 'Yomitan Pack'): Promise<YomitanPackRecord> {
+  private async indexEcdictChunks(
+    packId: OfflinePackId,
+    chunks: Uint8Array[],
+    totalBytes: number,
+    signal: AbortSignal,
+  ): Promise<number> {
     const db = this.dbProvider();
-    const files = unzipSync(zipBytes);
-    const indexBytes = files['index.json'];
-    if (!indexBytes) {
-      throw new Error('Invalid Yomitan archive: missing index.json');
+    await db.dict_en.where('packId').equals(packId).delete();
+
+    const decoder = new TextDecoder('utf-8');
+    let leftover = '';
+    let batch: EnDictRecord[] = [];
+    let entryCount = 0;
+    let processedBytes = 0;
+    let lastProgressAt = 0;
+
+    for (const chunk of chunks) {
+      if (signal.aborted) throw new Error('Cancelled by user');
+      processedBytes += chunk.byteLength;
+      const chunkText = leftover + decoder.decode(chunk, { stream: true });
+      const lines = chunkText.split(/\r?\n/);
+      leftover = lines.pop() ?? '';
+
+      for (const line of lines) {
+        const rec = parseEcdictCsvRow(line, packId);
+        if (rec) batch.push(rec);
+        if (batch.length >= CHUNK_SIZE) {
+          await db.dict_en.bulkAdd(batch);
+          entryCount += batch.length;
+          batch = [];
+        }
+      }
+
+      const now = Date.now();
+      if (now - lastProgressAt >= 180) {
+        lastProgressAt = now;
+        const pct = Math.min(99, Math.round((processedBytes / Math.max(1, totalBytes)) * 100));
+        await this.upsertCatalogPackMeta(packId, {
+          status: 'indexing',
+          downloadPct: 100,
+          indexPct: pct,
+          indexDetail: `${entryCount.toLocaleString()} entries indexed`,
+          entryCount,
+        });
+      }
     }
 
-    const indexJson = JSON.parse(strFromU8(indexBytes)) as {
-      title?: string;
-      revision?: string;
-      format?: number;
-      sourceLanguage?: string;
-      targetLanguage?: string;
+    leftover += decoder.decode();
+    if (leftover.trim()) {
+      const rec = parseEcdictCsvRow(leftover, packId);
+      if (rec) batch.push(rec);
+    }
+    if (batch.length > 0) {
+      await db.dict_en.bulkAdd(batch);
+      entryCount += batch.length;
+    }
+
+    return entryCount;
+  }
+
+  /**
+   * Imports a user-supplied Yomitan / Yomichan `.zip` dictionary or enrichment archive,
+   * normalizing it once at import time directly into Glossa's provider-agnostic IndexedDB tables.
+   */
+  async importCustomArchive(zipBytes: Uint8Array, fallbackName = 'Imported Pack'): Promise<PackRecord> {
+    const db = this.dbProvider();
+    const slug = fallbackName
+      .replace(/\.zip$/i, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'custom';
+    const packId = `imported:${slug}:${Date.now().toString(36)}`;
+
+    const normalized = parseYomitanArchiveToStandardized(zipBytes, packId, fallbackName);
+
+    const writeChunks = async <T>(items: T[], writer: (slice: T[]) => Promise<unknown>) => {
+      for (let i = 0; i < items.length; i += CHUNK_SIZE) {
+        await writer(items.slice(i, i + CHUNK_SIZE));
+      }
     };
 
-    const title = (indexJson.title || fallbackName).trim();
-    const revision = String(indexJson.revision || '1');
-    const packId = `yomitan:${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}:${Date.now().toString(36)}`;
+    await writeChunks(normalized.enRecords, (s) => db.dict_en.bulkAdd(s));
+    await writeChunks(normalized.zhRecords, (s) => db.dict_zh.bulkAdd(s));
+    await writeChunks(normalized.jaRecords, (s) => db.dict_ja.bulkAdd(s));
+    await writeChunks(normalized.enPhonetics, (s) => db.en_phonetics.bulkAdd(s));
+    await writeChunks(normalized.jaPitches, (s) => db.ja_pitch_accents.bulkAdd(s));
+    await writeChunks(normalized.jaKanjis, (s) => db.ja_kanji.bulkAdd(s));
+    await writeChunks(normalized.frequencies, (s) => db.word_frequencies.bulkAdd(s));
 
-    const existingPacks = await db.yomitan_packs.toArray();
-    const nextPriority = existingPacks.length;
+    const entryCount =
+      normalized.enRecords.length +
+      normalized.zhRecords.length +
+      normalized.jaRecords.length +
+      normalized.enPhonetics.length +
+      normalized.jaPitches.length +
+      normalized.jaKanjis.length +
+      normalized.frequencies.length;
 
-    let entryCount = 0;
+    const existingImported = await db.dictionary_packs
+      .where('origin')
+      .equals('imported')
+      .count();
 
-    // Import term_bank_*.json
-    const termFiles = Object.keys(files)
-      .filter((name) => /^term_bank_\d+\.json$/i.test(name))
-      .sort();
-
-    let termBatch: YomitanTermRecord[] = [];
-    for (const fname of termFiles) {
-      const bank = JSON.parse(strFromU8(files[fname]!)) as unknown[];
-      if (!Array.isArray(bank)) continue;
-      for (const row of bank) {
-        if (!Array.isArray(row) || row.length < 6) continue;
-        const expression = String(row[0] ?? '').trim();
-        const reading = String(row[1] ?? '').trim();
-        const definitionTags = String(row[2] ?? '').trim();
-        const rules = String(row[3] ?? '').trim();
-        const score = Number(row[4] ?? 0);
-        const rawGlosses = Array.isArray(row[5]) ? row[5] : [row[5]];
-        const glosses = rawGlosses
-          .map((g) => extractYomitanGlossText(g))
-          .filter((g) => g.length > 0);
-
-        if (!expression || glosses.length === 0) continue;
-        termBatch.push({
-          packId,
-          expression,
-          reading: reading || expression,
-          definitionTags,
-          rules,
-          score,
-          glosses,
-        });
-
-        if (termBatch.length >= CHUNK_SIZE) {
-          await db.yomitan_terms.bulkAdd(termBatch);
-          entryCount += termBatch.length;
-          termBatch = [];
-        }
-      }
-    }
-    if (termBatch.length > 0) {
-      await db.yomitan_terms.bulkAdd(termBatch);
-      entryCount += termBatch.length;
-    }
-
-    // Import term_meta_bank_*.json (pitch accents & frequency metadata)
-    const metaFiles = Object.keys(files)
-      .filter((name) => /^term_meta_bank_\d+\.json$/i.test(name))
-      .sort();
-
-    let metaBatch: YomitanMetaRecord[] = [];
-    for (const fname of metaFiles) {
-      const bank = JSON.parse(strFromU8(files[fname]!)) as unknown[];
-      if (!Array.isArray(bank)) continue;
-      for (const row of bank) {
-        if (!Array.isArray(row) || row.length < 3) continue;
-        const expression = String(row[0] ?? '').trim();
-        const mode = String(row[1] ?? '').trim();
-        if (!expression || (mode !== 'pitch' && mode !== 'freq' && mode !== 'ipa')) continue;
-        const data = row[2];
-        const reading =
-          data && typeof data === 'object' && 'reading' in (data as Record<string, unknown>)
-            ? String((data as Record<string, unknown>).reading ?? '')
-            : undefined;
-
-        metaBatch.push({
-          packId,
-          expression,
-          reading,
-          mode,
-          data,
-        });
-        if (metaBatch.length >= CHUNK_SIZE) {
-          await db.yomitan_meta.bulkAdd(metaBatch);
-          entryCount += metaBatch.length;
-          metaBatch = [];
-        }
-      }
-    }
-    if (metaBatch.length > 0) {
-      await db.yomitan_meta.bulkAdd(metaBatch);
-      entryCount += metaBatch.length;
-    }
-
-    const packRecord: YomitanPackRecord = {
+    const packRecord: PackRecord = {
       packId,
-      title,
-      revision,
-      sourceLang: normalizeYomitanLang(indexJson.sourceLanguage),
-      targetLang: normalizeYomitanLang(indexJson.targetLanguage ?? 'en'),
-      priority: nextPriority,
+      title: normalized.title,
+      origin: 'imported',
+      category: normalized.category,
+      sourceLang: normalized.sourceLang,
+      targetLang: normalized.targetLang,
+      version: normalized.version,
+      tier: 'full',
       enabled: true,
+      // Imported packs sort ahead of catalog packs (priority 0..99) so user overrides take effect first
+      priority: existingImported,
+      status: 'ready',
+      downloadPct: 100,
+      indexPct: 100,
       entryCount,
+      byteSize: zipBytes.byteLength,
+      attribution: `${normalized.title} (${normalized.version})`,
       installedAt: Date.now(),
     };
-    await db.yomitan_packs.put(packRecord);
+    await db.dictionary_packs.put(packRecord);
     return packRecord;
   }
 
-  async deleteYomitanPack(packId: string): Promise<void> {
-    const db = this.dbProvider();
-    await db.transaction('rw', [db.yomitan_packs, db.yomitan_terms, db.yomitan_meta], async () => {
-      await db.yomitan_packs.delete(packId);
-      await db.yomitan_terms.where('packId').equals(packId).delete();
-      await db.yomitan_meta.where('packId').equals(packId).delete();
-    });
-  }
-
-  async setYomitanPackEnabled(packId: string, enabled: boolean): Promise<void> {
-    const db = this.dbProvider();
-    await db.yomitan_packs.update(packId, { enabled });
+  listCatalog() {
+    return OFFLINE_PACK_CATALOG;
   }
 }

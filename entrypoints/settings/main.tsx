@@ -2,6 +2,7 @@ import {
   BookOpen,
   Cloud,
   Database,
+  Loader2,
   Monitor,
   Moon,
   Plug,
@@ -30,10 +31,13 @@ import {
   type TriggerMode,
   type UserSettings,
 } from '../../src/core/settings';
-import type { PackRecord, YomitanPackRecord } from '../../src/storage/db';
+import type { PackRecord } from '../../src/storage/db';
+import { OFFLINE_PACK_CATALOG, type OfflinePackSpec } from '../../src/storage/offline-catalog';
+import type { PackWorkerEvent, PackWorkerPayload } from '../../src/storage/pack-worker';
 import { GitHubGistSyncProvider } from '../../src/sync/gist-provider';
 import { WebDavSyncProvider } from '../../src/sync/webdav-provider';
 import { ConfigForm } from '../../src/ui/components/ConfigForm';
+import { OfflinePackCard } from '../../src/ui/components/OfflinePackCard';
 import { useResolvedDarkMode } from '../../src/ui/lib/theme';
 import { Badge } from '../../src/ui/primitives/Badge';
 import { Button } from '../../src/ui/primitives/Button';
@@ -43,6 +47,7 @@ import { GlSelect, type SelectOption } from '../../src/ui/primitives/Select';
 import { GlSwitch } from '../../src/ui/primitives/Switch';
 
 type SettingsTab = 'general' | 'providers' | 'dictionaries' | 'sync';
+type DictSubTab = 'en' | 'zh' | 'ja' | 'enrichments' | 'custom';
 const VALID_TABS = new Set<SettingsTab>(['general', 'providers', 'dictionaries', 'sync']);
 
 const gistSchema = new GitHubGistSyncProvider().configSchema;
@@ -91,47 +96,164 @@ async function requestOptionalOriginPermission(rawUrl: string): Promise<void> {
   }
 }
 
-function arrayBufferToBase64(buf: ArrayBuffer): string {
-  const bytes = new Uint8Array(buf);
-  let binary = '';
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+async function requestPackPermissions(origins: string[]): Promise<boolean> {
+  if (!chrome.permissions?.request || origins.length === 0) return true;
+  try {
+    const already = await chrome.permissions.contains({ origins });
+    if (already) return true;
+    return await chrome.permissions.request({ origins });
+  } catch {
+    return true;
   }
-  return btoa(binary);
 }
 
 function SettingsPage() {
   const hashTab = window.location.hash.replace('#', '') as SettingsTab;
   const [tab, setTab] = useState<SettingsTab>(VALID_TABS.has(hashTab) ? hashTab : 'general');
+  const [dictSubTab, setDictSubTab] = useState<DictSubTab>('en');
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_USER_SETTINGS);
   const [providers, setProviders] = useState<ProviderMetaDTO[]>([]);
   const [packs, setPacks] = useState<PackRecord[]>([]);
-  const [yomitanPacks, setYomitanPacks] = useState<YomitanPackRecord[]>([]);
   const [syncStatus, setSyncStatus] = useState<SyncStatusDTO | null>(null);
   const [packMsg, setPackMsg] = useState<string | null>(null);
   const [domainInput, setDomainInput] = useState('');
   const yomitanInputRef = useRef<HTMLInputElement>(null);
 
+  // Dedicated Web Worker for offline dictionary downloads, parsing, and IndexedDB indexing
+  // (avoids Chrome/Edge MV3 30s Service Worker termination and keeps Settings UI smooth)
+  const workerRef = useRef<Worker | null>(null);
+  const workerPendingRef = useRef(
+    new Map<string, { resolve: (val: unknown) => void; reject: (err: Error) => void }>(),
+  );
+  const workerReqSeqRef = useRef(0);
+
+  const getPackWorker = () => {
+    if (workerRef.current) return workerRef.current;
+    const worker = new Worker(
+      new URL('../../src/storage/pack-worker.ts', import.meta.url),
+      { type: 'module' },
+    );
+    worker.onmessage = (evt: MessageEvent<PackWorkerEvent>) => {
+      const msg = evt.data;
+      if (!msg) return;
+      if (msg.type === 'PROGRESS') {
+        setPacks((prev) => {
+          const idx = prev.findIndex((p) => p.packId === msg.pack.packId);
+          if (idx === -1) return [...prev, msg.pack];
+          const next = [...prev];
+          next[idx] = msg.pack;
+          return next;
+        });
+        return;
+      }
+      const pending = workerPendingRef.current.get(msg.requestId);
+      if (!pending) return;
+      workerPendingRef.current.delete(msg.requestId);
+      if (msg.type === 'DONE') {
+        pending.resolve(msg.payload);
+      } else {
+        pending.reject(new Error(msg.message));
+      }
+    };
+    workerRef.current = worker;
+    return worker;
+  };
+
+  const callPackWorker = <T = unknown>(
+    req: PackWorkerPayload,
+    transfer: Transferable[] = [],
+  ): Promise<T> => {
+    const worker = getPackWorker();
+    const requestId = `pw-${++workerReqSeqRef.current}`;
+    return new Promise<T>((resolve, reject) => {
+      workerPendingRef.current.set(requestId, {
+        resolve: (v) => resolve(v as T),
+        reject,
+      });
+      worker.postMessage({ ...req, requestId }, transfer);
+    });
+  };
+
+  useEffect(() => {
+    return () => {
+      workerRef.current?.terminate();
+      workerRef.current = null;
+      for (const p of workerPendingRef.current.values()) {
+        p.reject(new Error('Settings tab closed'));
+      }
+      workerPendingRef.current.clear();
+    };
+  }, []);
+
   useResolvedDarkMode(settings.theme, true);
+
+  const refreshPacks = async () => {
+    const pk = await callPackWorker<{ packs: PackRecord[] }>({ type: 'STATUS' });
+    setPacks(pk.packs);
+  };
 
   const refreshAll = async () => {
     const [s, p, pk, st] = await Promise.all([
       sendRpc({ type: 'GET_SETTINGS' }),
       sendRpc({ type: 'LIST_PROVIDERS' }),
-      sendRpc({ type: 'PACKS_STATUS' }),
+      callPackWorker<{ packs: PackRecord[] }>({ type: 'STATUS' }),
       sendRpc({ type: 'SYNC_STATUS' }),
     ]);
     setSettings(s);
     setProviders(p);
     setPacks(pk.packs);
-    setYomitanPacks(pk.yomitanPacks);
     setSyncStatus(st);
   };
 
   useEffect(() => {
     void refreshAll();
   }, []);
+
+  const hasActivePackJob = packs.some(
+    (p) => p.status === 'downloading' || p.status === 'parsing' || p.status === 'indexing',
+  );
+
+  useEffect(() => {
+    if (!hasActivePackJob) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [hasActivePackJob]);
+
+  const handleDownloadPack = async (spec: OfflinePackSpec) => {
+    setPackMsg(null);
+    const granted = await requestPackPermissions(spec.permissionOrigins);
+    if (!granted) {
+      setPackMsg(
+        `Permission is required to download ${spec.title} directly from ${spec.sourceName}.`,
+      );
+      return;
+    }
+    try {
+      await callPackWorker<PackRecord>({ type: 'DOWNLOAD', packId: spec.packId });
+      await refreshPacks();
+      void sendRpc({ type: 'CACHE_CLEAR' }).catch(() => {});
+    } catch (err) {
+      await refreshPacks();
+      if (!(err instanceof Error && /cancelled/i.test(err.message))) {
+        setPackMsg(err instanceof Error ? err.message : `Failed downloading ${spec.title}`);
+      }
+    }
+  };
+
+  const handleCancelPack = async (spec: OfflinePackSpec) => {
+    await callPackWorker({ type: 'CANCEL', packId: spec.packId });
+    await refreshPacks();
+  };
+
+  const handleDeletePack = async (spec: OfflinePackSpec) => {
+    await callPackWorker({ type: 'DELETE', packId: spec.packId });
+    await refreshPacks();
+    void sendRpc({ type: 'CACHE_CLEAR' }).catch(() => {});
+    setPackMsg(`Removed ${spec.title} from local IndexedDB.`);
+  };
 
   const updateSettings = async (patch: Partial<UserSettings>) => {
     const updated = await sendRpc({ type: 'SAVE_SETTINGS', patch });
@@ -141,19 +263,18 @@ function SettingsPage() {
   const handleYomitanFile = async (evt: ChangeEvent<HTMLInputElement>) => {
     const file = evt.target.files?.[0];
     if (!file) return;
-    setPackMsg(`Importing ${file.name}…`);
+    setPackMsg(`Importing & normalizing ${file.name}…`);
     try {
       const buf = await file.arrayBuffer();
-      const b64 = arrayBufferToBase64(buf);
-      const installed = await sendRpc({
-        type: 'PACKS_IMPORT_YOMITAN',
-        filename: file.name,
-        bytesBase64: b64,
-      });
+      const installed = await callPackWorker<PackRecord>(
+        { type: 'IMPORT', filename: file.name, bytes: buf },
+        [buf],
+      );
       setPackMsg(`Imported "${installed.title}" (${installed.entryCount.toLocaleString()} entries).`);
-      await refreshAll();
+      await refreshPacks();
+      void sendRpc({ type: 'CACHE_CLEAR' }).catch(() => {});
     } catch (err) {
-      setPackMsg(err instanceof Error ? err.message : 'Failed importing Yomitan zip');
+      setPackMsg(err instanceof Error ? err.message : 'Failed importing archive');
     } finally {
       evt.target.value = '';
     }
@@ -514,135 +635,247 @@ function SettingsPage() {
         )}
 
         {/* TAB 3: Offline Dictionaries */}
-        {tab === 'dictionaries' && (
-          <div className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="m-0 text-lg font-bold text-[var(--gl-fg)]">
-                  Offline Dictionaries & Yomitan Packs
-                </h2>
-                <p className="mt-1 mb-0 text-xs text-[var(--gl-fg-muted)]">
-                  Bundled ECDICT Core & CC-CEDICT live in local IndexedDB for fast offline lookups. Import any Yomitan `.zip` pack below.
-                </p>
-              </div>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={async () => {
-                  setPackMsg('Hydrating bundled core packs…');
-                  await sendRpc({ type: 'PACKS_HYDRATE_CORE' });
-                  setPackMsg('Core offline packs ready.');
-                  await refreshAll();
-                }}
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                Hydrate Core Packs
-              </Button>
-            </div>
+        {tab === 'dictionaries' && (() => {
+          const packMap = new Map(packs.map((p) => [p.packId, p]));
+          const importedPacks = packs.filter((p) => p.origin === 'imported');
+          const dictSpecs = OFFLINE_PACK_CATALOG.filter((s) => s.category === 'dictionary');
+          const enrichSpecs = OFFLINE_PACK_CATALOG.filter((s) => s.category === 'enrichment');
+          const readyFullCount = dictSpecs.filter(
+            (s) => packMap.get(s.packId)?.status === 'ready' && packMap.get(s.packId)?.tier !== 'starter',
+          ).length;
+          const totalIndexed = packs
+            .filter((p) => p.status === 'ready')
+            .reduce((sum, p) => sum + (p.entryCount || 0), 0);
 
-            {packMsg && (
-              <div className="rounded-xl bg-[var(--gl-primary-soft)] px-4 py-2.5 text-xs font-medium text-[var(--gl-primary)]">
-                {packMsg}
-              </div>
-            )}
+          const isSpecActive = (s: OfflinePackSpec) => {
+            const st = packMap.get(s.packId)?.status;
+            return st === 'downloading' || st === 'parsing' || st === 'indexing';
+          };
+          const countReadyFull = (list: OfflinePackSpec[]) =>
+            list.filter(
+              (s) => packMap.get(s.packId)?.status === 'ready' && packMap.get(s.packId)?.tier !== 'starter',
+            ).length;
 
-            <section className="space-y-2.5">
-              <h3 className="m-0 text-[11px] font-bold uppercase tracking-wider text-[var(--gl-fg-muted)]">
-                Core IndexedDB Packs
-              </h3>
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                {packs.length === 0 ? (
-                  <div className="rounded-2xl bg-[var(--gl-surface-subtle)] p-5 text-xs text-[var(--gl-fg-muted)]">
-                    No packs hydrated yet. Click "Hydrate Core Packs" above to index ECDICT & CC-CEDICT.
-                  </div>
-                ) : (
-                  packs.map((pk) => (
-                    <div
-                      key={pk.packId}
-                      className="rounded-2xl bg-[var(--gl-surface-subtle)] p-4 text-xs"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-[var(--gl-fg)]">{pk.packId}</span>
-                        <Badge variant={pk.status === 'ready' ? 'success' : 'warning'}>
-                          {pk.status}
-                        </Badge>
-                      </div>
-                      <div className="mt-1.5 text-[var(--gl-fg-muted)]">
-                        {pk.entryCount.toLocaleString()} entries · v{pk.version}
-                      </div>
-                      {pk.errorMessage && (
-                        <div className="mt-1.5 text-[var(--gl-danger)]">{pk.errorMessage}</div>
-                      )}
-                    </div>
-                  ))
-                )}
-              </div>
-            </section>
+          const enSpecs = dictSpecs.filter((s) => s.sourceBase === 'en');
+          const zhSpecs = dictSpecs.filter((s) => s.sourceBase === 'zh');
+          const jaSpecs = dictSpecs.filter((s) => s.sourceBase === 'ja');
 
-            <section className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="m-0 text-[11px] font-bold uppercase tracking-wider text-[var(--gl-fg-muted)]">
-                  User-Imported Yomitan Packs (.zip)
-                </h3>
-                <input
-                  ref={yomitanInputRef}
-                  type="file"
-                  accept=".zip"
-                  onChange={handleYomitanFile}
-                  className="hidden"
-                />
-                <Button variant="soft" size="sm" onClick={() => yomitanInputRef.current?.click()}>
-                  <Upload className="h-3.5 w-3.5" />
-                  Import Yomitan .zip
-                </Button>
-              </div>
+          const subTabs: Array<{
+            id: DictSubTab;
+            label: string;
+            countText?: string;
+            activeJob?: boolean;
+          }> = [
+            {
+              id: 'en',
+              label: 'English',
+              countText: `${countReadyFull(enSpecs)}/${enSpecs.length}`,
+              activeJob: enSpecs.some(isSpecActive),
+            },
+            {
+              id: 'zh',
+              label: 'Chinese',
+              countText: `${countReadyFull(zhSpecs)}/${zhSpecs.length}`,
+              activeJob: zhSpecs.some(isSpecActive),
+            },
+            {
+              id: 'ja',
+              label: 'Japanese',
+              countText: `${countReadyFull(jaSpecs)}/${jaSpecs.length}`,
+              activeJob: jaSpecs.some(isSpecActive),
+            },
+            {
+              id: 'enrichments',
+              label: 'Shared Enrichments',
+              countText: `${countReadyFull(enrichSpecs)}/${enrichSpecs.length}`,
+              activeJob: enrichSpecs.some(isSpecActive),
+            },
+            {
+              id: 'custom',
+              label: 'Custom',
+              countText: importedPacks.length > 0 ? String(importedPacks.length) : undefined,
+            },
+          ];
 
-              {yomitanPacks.length === 0 ? (
-                <div className="rounded-2xl bg-[var(--gl-surface-subtle)] p-8 text-center text-xs text-[var(--gl-fg-muted)]">
-                  No Yomitan dictionaries imported. Supports standard `term_bank_*.json` and `term_meta_bank_*.json` (pitch accent & frequency).
+          const activeSpecGroup: Record<
+            Exclude<DictSubTab, 'custom'>,
+            { subtitle: string; specs: OfflinePackSpec[] }
+          > = {
+            en: {
+              subtitle:
+                'Standardized fields: IPA (UK/US), POS, glosses, examples, synonyms, inflections, proficiency badges.',
+              specs: enSpecs,
+            },
+            zh: {
+              subtitle:
+                'Standardized fields: Simplified & Traditional headwords, tone-colored Pinyin, Zhuyin, POS, glosses, examples.',
+              specs: zhSpecs,
+            },
+            ja: {
+              subtitle:
+                'Standardized fields: Kanji headword, Kana furigana, pitch accent SVG, POS, glosses, Kanji breakdown.',
+              specs: jaSpecs,
+            },
+            enrichments: {
+              subtitle:
+                'Automatically joined across all downloaded dictionaries of the matching language (Pitch Accent SVG, Kanji Breakdown, UK/US IPA).',
+              specs: enrichSpecs,
+            },
+          };
+
+          return (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="m-0 text-lg font-bold text-[var(--gl-fg)]">
+                    Offline Dictionaries
+                  </h2>
+                  <p className="mt-1 mb-0 text-xs text-[var(--gl-fg-muted)]">
+                    Download full open-licensed dictionaries directly from upstream into Glossa’s standardized IndexedDB tables for instant offline lookups.
+                  </p>
                 </div>
-              ) : (
-                <div className="divide-y divide-[var(--gl-border)] overflow-hidden rounded-2xl bg-[var(--gl-surface-subtle)]">
-                  {yomitanPacks.map((yp) => (
-                    <div key={yp.packId} className="flex items-center justify-between p-4 text-xs">
-                      <div>
-                        <div className="font-bold text-[var(--gl-fg)]">{yp.title}</div>
-                        <div className="mt-0.5 text-[var(--gl-fg-muted)]">
-                          {yp.sourceLang} → {yp.targetLang} · {yp.entryCount.toLocaleString()} entries · rev {yp.revision}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        <GlSwitch
-                          checked={yp.enabled}
-                          ariaLabel={`Enable ${yp.title}`}
-                          onCheckedChange={async (enabled) => {
-                            await sendRpc({
-                              type: 'PACKS_TOGGLE_YOMITAN',
-                              packId: yp.packId,
-                              enabled,
-                            });
-                            await refreshAll();
-                          }}
-                        />
-                        <Button
-                          variant="danger"
-                          size="icon-sm"
-                          title="Remove pack"
-                          onClick={async () => {
-                            await sendRpc({ type: 'PACKS_DELETE_YOMITAN', packId: yp.packId });
-                            await refreshAll();
-                          }}
+                <div className="flex items-center gap-2">
+                  <Badge variant="azure">
+                    {readyFullCount} / {dictSpecs.length} Full Installed
+                  </Badge>
+                  {totalIndexed > 0 && (
+                    <Badge variant="neutral">{totalIndexed.toLocaleString()} entries</Badge>
+                  )}
+                </div>
+              </div>
+
+              {/* Consistent segmented sub-tab bar */}
+              <div
+                role="tablist"
+                aria-label="Offline dictionary categories"
+                className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-[var(--gl-surface-subtle)] p-1"
+              >
+                {subTabs.map((st) => {
+                  const active = dictSubTab === st.id;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setDictSubTab(st.id)}
+                      style={active ? { backgroundImage: 'var(--gl-grad-primary)' } : undefined}
+                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--gl-primary)] ${
+                        active
+                          ? 'text-white shadow-2xs'
+                          : 'text-[var(--gl-fg-secondary)] hover:bg-[var(--gl-surface-hover)] hover:text-[var(--gl-fg)]'
+                      }`}
+                    >
+                      {st.activeJob && <Loader2 className="h-3 w-3 animate-spin" />}
+                      <span>{st.label}</span>
+                      {st.countText && (
+                        <span
+                          className={`rounded-md px-1.5 py-px font-mono text-[10px] ${
+                            active
+                              ? 'bg-white/20 text-white'
+                              : 'bg-[var(--gl-surface)] text-[var(--gl-fg-muted)]'
+                          }`}
                         >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
+                          {st.countText}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {packMsg && (
+                <div className="rounded-xl bg-[var(--gl-primary-soft)] px-4 py-2.5 text-xs font-medium text-[var(--gl-primary)]">
+                  {packMsg}
                 </div>
               )}
-            </section>
-          </div>
-        )}
+
+              {dictSubTab !== 'custom' ? (
+                <section className="space-y-3">
+                  <p className="m-0 text-xs text-[var(--gl-fg-muted)]">
+                    {activeSpecGroup[dictSubTab].subtitle}
+                  </p>
+                  <div className="grid grid-cols-1 gap-3">
+                    {activeSpecGroup[dictSubTab].specs.map((spec) => (
+                      <OfflinePackCard
+                        key={spec.packId}
+                        spec={spec}
+                        record={packMap.get(spec.packId)}
+                        onDownload={handleDownloadPack}
+                        onCancel={handleCancelPack}
+                        onDelete={handleDeletePack}
+                      />
+                    ))}
+                  </div>
+                </section>
+              ) : (
+                <section className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="m-0 text-xs text-[var(--gl-fg-muted)]">
+                      Import custom Yomitan/Yomichan `.zip` archives — normalized once into Glossa’s standard provider-agnostic tables.
+                    </p>
+                    <input
+                      ref={yomitanInputRef}
+                      type="file"
+                      accept=".zip"
+                      onChange={handleYomitanFile}
+                      className="hidden"
+                    />
+                    <Button variant="primary" size="sm" onClick={() => yomitanInputRef.current?.click()}>
+                      <Upload className="h-3.5 w-3.5" />
+                      Import .zip Archive
+                    </Button>
+                  </div>
+
+                  {importedPacks.length === 0 ? (
+                    <div className="rounded-2xl bg-[var(--gl-surface-subtle)] p-8 text-center text-xs text-[var(--gl-fg-muted)]">
+                      No custom archives imported yet. Supports `term_bank_*.json`, `kanji_bank_*.json`, and `term_meta_bank_*.json` (pitch, frequency, IPA).
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-[var(--gl-border)] overflow-hidden rounded-2xl bg-[var(--gl-surface-subtle)]">
+                      {importedPacks.map((yp) => (
+                        <div key={yp.packId} className="flex items-center justify-between p-4 text-xs">
+                          <div>
+                            <div className="font-bold text-[var(--gl-fg)]">{yp.title}</div>
+                            <div className="mt-0.5 text-[var(--gl-fg-muted)]">
+                              {yp.category === 'dictionary'
+                                ? `${yp.sourceLang.toUpperCase()} → ${(yp.targetLang ?? yp.sourceLang).toUpperCase()}`
+                                : `${yp.sourceLang.toUpperCase()} Enrichment`}{' '}
+                              · {yp.entryCount.toLocaleString()} entries · v{yp.version}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <GlSwitch
+                              checked={yp.enabled}
+                              ariaLabel={`Enable ${yp.title}`}
+                              onCheckedChange={async (enabled) => {
+                                await callPackWorker({ type: 'TOGGLE', packId: yp.packId, enabled });
+                                await refreshPacks();
+                                void sendRpc({ type: 'CACHE_CLEAR' }).catch(() => {});
+                              }}
+                            />
+                            <Button
+                              variant="danger"
+                              size="icon-sm"
+                              title="Remove pack"
+                              onClick={async () => {
+                                await callPackWorker({ type: 'DELETE', packId: yp.packId });
+                                await refreshPacks();
+                                void sendRpc({ type: 'CACHE_CLEAR' }).catch(() => {});
+                              }}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              )}
+            </div>
+          );
+        })()}
 
         {/* TAB 4: Sync */}
         {tab === 'sync' && (

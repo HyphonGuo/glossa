@@ -18,15 +18,13 @@ import {
   saveUserSettings,
   setProviderSecrets,
 } from '../src/core/settings';
-import { CedictOfflineProvider } from '../src/providers/dictionary/cedict-offline';
 import { DictionaryApiDevProvider } from '../src/providers/dictionary/dictionaryapi-dev';
-import { EcdictOfflineProvider } from '../src/providers/dictionary/ecdict-offline';
 import { FreeDictionaryApiProvider } from '../src/providers/dictionary/freedictionaryapi';
 import { JishoProvider } from '../src/providers/dictionary/jisho';
 import { JotobaProvider } from '../src/providers/dictionary/jotoba';
 import { MoedictProvider } from '../src/providers/dictionary/moedict';
+import { StandardizedOfflineDictionaryProvider } from '../src/providers/dictionary/offline-unified';
 import { WiktionaryProvider } from '../src/providers/dictionary/wiktionary';
-import { YomitanOfflineProvider } from '../src/providers/dictionary/yomitan-offline';
 import { validateHttpsUrl } from '../src/providers/sanitize';
 import { BuiltInAiTranslationProvider } from '../src/providers/translation/builtin-ai';
 import { MyMemoryTranslationProvider } from '../src/providers/translation/mymemory';
@@ -52,9 +50,7 @@ function createRegistry(): ProviderRegistry {
   registry.register(new BuiltInAiTranslationProvider());
   registry.register(new MyMemoryTranslationProvider());
   // Dictionary providers
-  registry.register(new EcdictOfflineProvider());
-  registry.register(new CedictOfflineProvider());
-  registry.register(new YomitanOfflineProvider());
+  registry.register(new StandardizedOfflineDictionaryProvider());
   registry.register(new DictionaryApiDevProvider());
   registry.register(new FreeDictionaryApiProvider());
   registry.register(new MoedictProvider());
@@ -447,17 +443,36 @@ export default defineBackground(() => {
         await packManager.hydrateBundledCorePacks();
         return { ok: true };
 
-      case 'PACKS_IMPORT_YOMITAN': {
-        const bytes = base64ToUint8Array(msg.bytesBase64);
-        return packManager.importYomitanZip(bytes, msg.filename);
-      }
+      case 'PACKS_DOWNLOAD':
+        void packManager
+          .downloadPack(msg.packId)
+          .then(() => cache.clearProvider())
+          .catch(() => {});
+        return { started: true };
 
-      case 'PACKS_DELETE_YOMITAN':
-        await packManager.deleteYomitanPack(msg.packId);
+      case 'PACKS_CANCEL_DOWNLOAD':
+        packManager.cancelDownload(msg.packId);
         return { ok: true };
 
-      case 'PACKS_TOGGLE_YOMITAN':
-        await packManager.setYomitanPackEnabled(msg.packId, msg.enabled);
+      case 'PACKS_DELETE':
+        await packManager.deletePack(msg.packId);
+        await cache.clearProvider();
+        return { ok: true };
+
+      case 'PACKS_TOGGLE':
+        await packManager.setPackEnabled(msg.packId, msg.enabled);
+        await cache.clearProvider();
+        return { ok: true };
+
+      case 'PACKS_IMPORT_ARCHIVE': {
+        const bytes = base64ToUint8Array(msg.bytesBase64);
+        const imported = await packManager.importCustomArchive(bytes, msg.filename);
+        await cache.clearProvider();
+        return imported;
+      }
+
+      case 'CACHE_CLEAR':
+        await cache.clearProvider();
         return { ok: true };
 
       case 'SYNC_STATUS':

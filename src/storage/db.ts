@@ -1,60 +1,121 @@
 import Dexie, { type EntityTable, type Table } from 'dexie';
-import type { VocabularyItem } from '../core/models';
+import type { BaseLang, ProficiencyBadge, VocabularyItem } from '../core/models';
 
-export interface EcdictRecord {
+export type OfflineDictPackId =
+  | 'en-zh'
+  | 'en-en'
+  | 'en-ja'
+  | 'zh-en'
+  | 'zh-zh'
+  | 'zh-ja'
+  | 'ja-en'
+  | 'ja-zh'
+  | 'ja-ja';
+
+export type OfflineMetaPackId = 'meta-en-ipa' | 'meta-ja-pitch' | 'meta-ja-kanji';
+
+export type OfflinePackId = OfflineDictPackId | OfflineMetaPackId;
+
+/**
+ * Provider-agnostic sense representation stored across all per-language dictionary tables.
+ */
+export interface StandardizedSense {
+  pos: string;
+  glosses: string[];
+  examples?: Array<{ source: string; translation?: string }>;
+  synonyms?: string[];
+  antonyms?: string[];
+  tags?: string[];
+}
+
+/**
+ * Provider-agnostic English dictionary entry (normalized at download/import time).
+ */
+export interface EnDictRecord {
+  id?: number;
+  packId: string;
+  targetLang: BaseLang;
   wordLower: string;
   headword: string;
-  phonetic?: string;
-  definition?: string;   // EN definition lines
-  translation?: string;  // ZH translation lines
-  pos?: string;
-  collins?: number;
-  oxford?: number;
-  tag?: string;          // e.g., "zk gk cet4 cet6 ielts toefl gre"
-  bnc?: number;
-  frq?: number;
-  exchange?: string;     // e.g., "p:ran/d:run/i:running/3:runs"
-  lemma?: string;        // resolved base lemma when wordLower is inflected
+  ipa?: Array<{ text: string; region?: 'us' | 'uk' }>;
+  lemma?: string;
+  inflectionTags?: string[];
+  inflectionForms?: Array<{ label: string; form: string }>;
+  badges?: ProficiencyBadge[];
+  rank?: number;
+  senses: StandardizedSense[];
 }
 
-export interface CedictRecord {
+/**
+ * Provider-agnostic Chinese dictionary entry (normalized at download/import time).
+ */
+export interface ZhDictRecord {
   id?: number;
+  packId: string;
+  targetLang: BaseLang;
   simplified: string;
   traditional: string;
-  pinyin: string;        // numbered pinyin e.g., "zhong1 guo2"
-  glosses: string[];
+  pinyin?: string;
+  zhuyin?: string;
+  badges?: ProficiencyBadge[];
+  rank?: number;
+  senses: StandardizedSense[];
 }
 
-export interface YomitanPackRecord {
+/**
+ * Provider-agnostic Japanese dictionary entry (normalized at download/import time).
+ */
+export interface JaDictRecord {
+  id?: number;
   packId: string;
-  title: string;
-  revision: string;
-  sourceLang: 'ja' | 'zh-Hans' | 'zh-Hant' | 'en';
-  targetLang: 'en' | 'zh-Hans' | 'zh-Hant' | 'ja';
-  priority: number;
-  enabled: boolean;
-  entryCount: number;
-  installedAt: number;
+  targetLang: BaseLang;
+  expression: string;
+  reading: string;
+  grammarTags?: string[];
+  badges?: ProficiencyBadge[];
+  rank?: number;
+  senses: StandardizedSense[];
 }
 
-export interface YomitanTermRecord {
+/** Provider-agnostic English phonetic enrichment (packId-scoped). */
+export interface EnPhoneticRecord {
+  id?: number;
+  packId: string;
+  wordLower: string;
+  ipas: Array<{ text: string; region?: 'us' | 'uk' }>;
+}
+
+/** Provider-agnostic Japanese pitch accent enrichment (packId-scoped). */
+export interface JaPitchAccentRecord {
   id?: number;
   packId: string;
   expression: string;
   reading: string;
-  definitionTags: string;
-  rules: string;
-  score: number;
-  glosses: string[];
+  positions: number[];
 }
 
-export interface YomitanMetaRecord {
+/** Provider-agnostic Kanji character breakdown enrichment (packId-scoped). */
+export interface JaKanjiRecord {
   id?: number;
   packId: string;
-  expression: string;
+  literal: string;
+  meanings: string[];
+  onyomi: string[];
+  kunyomi: string[];
+  jlpt?: number;
+  grade?: number;
+  strokeCount?: number;
+  frequencyRank?: number;
+}
+
+/** Provider-agnostic word frequency / proficiency enrichment across any language (packId-scoped). */
+export interface WordFrequencyRecord {
+  id?: number;
+  packId: string;
+  lang: BaseLang;
+  term: string;
   reading?: string;
-  mode: 'pitch' | 'freq' | 'ipa';
-  data: unknown;
+  badge: ProficiencyBadge;
 }
 
 export interface LookupCacheRecord {
@@ -65,12 +126,31 @@ export interface LookupCacheRecord {
   expiresAt: number;
 }
 
+/**
+ * Unified offline pack metadata record covering catalog dictionaries, catalog enrichments,
+ * and user-imported dictionary/enrichment archives.
+ */
 export interface PackRecord {
   packId: string;
+  title: string;
+  origin: 'catalog' | 'imported';
+  category: 'dictionary' | 'enrichment';
+  sourceLang: BaseLang;
+  targetLang?: BaseLang;
   version: string;
-  status: 'pending' | 'hydrating' | 'ready' | 'error';
+  tier?: 'starter' | 'full';
+  enabled: boolean;
+  priority: number;
+  status: 'pending' | 'downloading' | 'parsing' | 'indexing' | 'ready' | 'error';
+  /** Step 1: Download progress (0–100) */
+  downloadPct?: number;
+  downloadDetail?: string;
+  /** Step 2: Parse & Index progress (0–100) */
+  indexPct?: number;
+  indexDetail?: string;
   entryCount: number;
-  sha256?: string;
+  byteSize?: number;
+  attribution?: string;
   installedAt: number;
   errorMessage?: string;
 }
@@ -82,11 +162,13 @@ export interface SyncMetaRecord {
 
 export class GlossaDB extends Dexie {
   vocabulary!: EntityTable<VocabularyItem, 'id'>;
-  ecdict!: EntityTable<EcdictRecord, 'wordLower'>;
-  cedict!: Table<CedictRecord, number>;
-  yomitan_packs!: EntityTable<YomitanPackRecord, 'packId'>;
-  yomitan_terms!: Table<YomitanTermRecord, number>;
-  yomitan_meta!: Table<YomitanMetaRecord, number>;
+  dict_en!: Table<EnDictRecord, number>;
+  dict_zh!: Table<ZhDictRecord, number>;
+  dict_ja!: Table<JaDictRecord, number>;
+  en_phonetics!: Table<EnPhoneticRecord, number>;
+  ja_pitch_accents!: Table<JaPitchAccentRecord, number>;
+  ja_kanji!: Table<JaKanjiRecord, number>;
+  word_frequencies!: Table<WordFrequencyRecord, number>;
   lookup_cache!: EntityTable<LookupCacheRecord, 'cacheKey'>;
   dictionary_packs!: EntityTable<PackRecord, 'packId'>;
   sync_meta!: EntityTable<SyncMetaRecord, 'key'>;
@@ -96,13 +178,15 @@ export class GlossaDB extends Dexie {
     this.version(1).stores({
       vocabulary:
         'id, [normalizedTerm+sourceLang], sourceLang, updatedAt, deletedAt, *tags',
-      ecdict: 'wordLower, lemma',
-      cedict: '++id, simplified, traditional',
-      yomitan_packs: 'packId, enabled, priority',
-      yomitan_terms: '++id, [packId+expression], [packId+reading], expression, reading',
-      yomitan_meta: '++id, [packId+expression+mode], expression',
+      dictionary_packs: 'packId, status, origin, category, [sourceLang+targetLang], priority',
+      dict_en: '++id, [packId+wordLower], packId, wordLower, lemma',
+      dict_zh: '++id, [packId+simplified], [packId+traditional], packId, simplified, traditional',
+      dict_ja: '++id, [packId+expression], [packId+reading], packId, expression, reading',
+      en_phonetics: '++id, [packId+wordLower], packId, wordLower',
+      ja_pitch_accents: '++id, [packId+expression], packId, expression, reading',
+      ja_kanji: '++id, [packId+literal], packId, literal',
+      word_frequencies: '++id, [packId+lang+term], [lang+term], packId',
       lookup_cache: 'cacheKey, expiresAt, providerId',
-      dictionary_packs: 'packId, status',
       sync_meta: 'key',
     });
   }

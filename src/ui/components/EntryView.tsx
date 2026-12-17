@@ -70,6 +70,19 @@ export function EntryView({ entry, onPlayAudio }: EntryViewProps) {
         />
 
         <Badges badges={entry.badges} />
+
+        {entry.inflectionForms && entry.inflectionForms.length > 0 && (
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pt-0.5 text-[11px] text-[var(--gl-fg-muted)]">
+            {entry.inflectionForms.map((f, idx) => (
+              <span key={idx} className="inline-flex items-baseline gap-1">
+                <span className="text-[10px] font-semibold uppercase tracking-wide opacity-75">
+                  {f.label}
+                </span>
+                <span className="font-medium text-[var(--gl-fg-secondary)]">{f.form}</span>
+              </span>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="space-y-2">
@@ -135,13 +148,21 @@ export function EntryView({ entry, onPlayAudio }: EntryViewProps) {
                   {k.literal}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <div className="truncate font-medium text-[var(--gl-fg-secondary)]">
-                    {k.meanings.slice(0, 3).join(', ')}
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate font-medium text-[var(--gl-fg-secondary)]">
+                      {k.meanings.slice(0, 3).join(', ')}
+                    </span>
+                    {k.jlpt && (
+                      <span className="shrink-0 rounded bg-[var(--gl-primary-soft)] px-1 py-px text-[9px] font-semibold text-[var(--gl-primary)]">
+                        N{k.jlpt}
+                      </span>
+                    )}
                   </div>
                   <div className="truncate text-[10px] text-[var(--gl-fg-muted)]">
                     {k.onyomi.slice(0, 2).join('・')}
                     {k.onyomi.length > 0 && k.kunyomi.length > 0 ? ' / ' : ''}
                     {k.kunyomi.slice(0, 2).join('・')}
+                    {k.strokeCount ? ` · ${k.strokeCount}画` : ''}
                   </div>
                 </div>
               </div>

@@ -621,37 +621,42 @@ Both Chrome (138+ desktop) and Edge (148+ desktop) expose standard global `Trans
 
 ---
 
-## 8. Offline Dictionary Packaging & Yomitan Support
+## 8. Standardized Offline Dictionaries & Enrichment Packs
 
-Glossa uses a **Hybrid Offline Packaging Strategy**: instant zero-wait offline lookups on first install without bloating the extension package.
+Glossa provides a **100% open-licensed, on-demand downloadable offline solution for all 9 EN / ZH / JA language pairs plus 3 shared lexical enrichment banks**, normalized into a **standardized per-language IndexedDB schema** so every dictionary renders consistently regardless of upstream source format.
 
-### 8.1 Bundled Core Packs (Inside Extension Package)
+### 8.1 Full 9-Dictionary Offline Catalog (Direct Upstream Download)
 
-A build-time ETL script (`scripts/build-dict-packs.ts`) produces two versioned, gzipped (`fflate`) compact packs committed/generated into `public/packs/`:
+Users download any dictionary or enrichment directly from verified upstream open-data mirrors in **Settings → Offline Dictionaries** (with per-origin `chrome.permissions.request`, live streaming download/indexing progress, cancellation, and 1-click deletion):
 
-| Pack | Source | Selection Criteria | Approx. Entries | Gzipped Size | IndexedDB Hydration Time |
-| :--- | :--- | :--- | :---: | :---: | :---: |
-| **`ecdict-core`** | `skywind3000/ECDICT` (`ecdict.csv`) | All words with Oxford/Collins/CET4/CET6/IELTS/TOEFL/GRE/GK/ZK tags + top 60,000 BNC/FRQ + all inflected forms referenced in `exchange` | ~75,000 | ~3.5–4.5 MB | ~1.5–2.5s (chunked 5,000/tx) |
-| **`cedict-full`** | MDBG `CC-CEDICT` | Full dictionary (Simplified, Traditional, numbered Pinyin, English glosses) | ~124,000 | ~2.5–3.0 MB | ~2.0–3.0s (chunked 5,000/tx) |
+| Pack ID | Pair | Upstream Dictionary | Size | Entries | Standardized Fields |
+| :--- | :--- | :--- | :---: | :---: | :--- |
+| **`en-zh`** | `EN → ZH` | **ECDICT Full** (`skywind3000/ECDICT`) | ~19 MB | ~770k | IPA, POS, Chinese glosses (S/T), inflection forms, Oxford/Collins/CET/IELTS/TOEFL/GRE/BNC badges |
+| **`en-en`** | `EN → EN` | **Open English WordNet 2026** (`en-word.net`) | 9.4 MB | ~162k | IPA, POS, definitions, examples, synonyms, antonyms |
+| **`en-ja`** | `EN → JA` | **EJDict + Kaikki Wiktionary** | 5.5 MB | ~70k | IPA, POS, Japanese glosses, examples |
+| **`zh-en`** | `ZH → EN` | **CC-CEDICT** (MDBG) | 4.0 MB | ~124k | Simplified & Traditional headwords, tone Pinyin, English glosses |
+| **`zh-zh`** | `ZH → ZH` | **Moedict 重編國語辭典** (MOE) | ~16 MB | ~161k | Simplified & Traditional headwords, tone Pinyin, Zhuyin, POS, definitions, examples, synonyms/antonyms |
+| **`zh-ja`** | `ZH → JA` | **Kaikki Wiktionary (ZH→JA)** | 1.8 MB | ~50k | Simplified & Traditional headwords, enriched Pinyin, POS, Japanese glosses |
+| **`ja-en`** | `JA → EN` | **JMdict Compact** (`yomidevs/jmdict-yomitan`) | 15.4 MB | ~210k | Kanji headword, Kana furigana, grammar rules, POS, English glosses, common badge |
+| **`ja-zh`** | `JA → ZH` | **Kaikki Wiktionary (JA→ZH)** | 7.2 MB | ~120k | Kanji headword, Kana furigana, POS, Chinese glosses (S/T), examples |
+| **`ja-ja`** | `JA → JA` | **Kaikki Wiktionary (JA→JA)** | 13.1 MB | ~100k | Kanji headword, Kana furigana, POS, Japanese definitions, examples |
 
-- **Total bundled offline overhead:** ~6.5–7.5 MB compressed (well below Chrome/Edge Web Store limits, instant install).
-- **Non-blocking Hydration:** Triggered on `chrome.runtime.onInstalled` (and resumable on next SW wake via `dictionary_packs.status = 'hydrating'`). Processes in batches of 5,000 rows via Dexie `bulkPut`. During the brief initial hydration window, lookups seamlessly fall back to online providers.
+### 8.2 Shared Lexical Enrichment Packs
 
-### 8.2 On-Demand Full Packs
+Automatically cross-joined at query time across all installed dictionaries of the same source language:
 
-In **Dashboard → Offline Dictionaries**, users can 1-click download optional larger packs into IndexedDB:
-- **`ecdict-full` (~770k entries, ~16–19 MB `.gz`):** Hosted as versioned release artifacts with verified **SHA-256 checksum** in a signed manifest before decompression and streaming chunk import.
-- Users can also remove full packs anytime to reclaim disk quota (reverting cleanly to `ecdict-core`).
+- **`meta-ja-pitch` (Kanjium Pitch Accents, 1.1 MB):** Joins downstep positions to render inline SVG pitch accent graphs on `JA → EN`, `JA → ZH`, and `JA → JA`.
+- **`meta-ja-kanji` (KANJIDIC2, 0.7 MB):** Joins per-character On’yomi, Kun’yomi, meanings, JLPT level, grade, and stroke counts into the Kanji Breakdown grid (and serves standalone single-Kanji lookups).
+- **`meta-en-ipa` (Kaikki English IPA Bank, 2.7 MB):** Joins US & UK IPA transcriptions across `EN → EN`, `EN → JA`, and `EN → ZH`.
 
-### 8.3 Optional User-Imported Yomitan JSON Packs
+Tiny starter seeds for `en-zh` and `zh-en` remain bundled inside `public/packs/` for instant offline lookups on first install, and upgrade cleanly in-place when users download the full packs.
 
-Supports standard Yomitan / Yomichan `.zip` dictionary archives imported via file picker in the Dashboard:
-1. Decompress `.zip` in the Dashboard (using `fflate.unzip` in a Web Worker to keep UI responsive).
-2. Parse and validate `index.json` (`title`, `revision`, `format: 3`, `sourceLanguage`, `targetLanguage`).
-3. Stream `term_bank_*.json` into Dexie `yomitan_terms`:
-   - Flatten Yomitan `structured-content` JSON trees into Glossa's safe plain-text `Sense` structures (extracting text, list items, ruby annotations, and POS tags; discarding any raw HTML, CSS URLs, or scripts).
-4. Stream `term_meta_bank_*.json` (`pitch` and `freq` modes) into Dexie `yomitan_meta` so imported Japanese pitch accent (e.g., Kanjium) and frequency dictionaries enrich all Japanese lookups automatically.
-5. Assign user-configurable pack priority (drag/reorder in Dashboard) so imported packs can override or supplement Jotoba/Wiktionary.
+### 8.3 Optional User-Imported Dictionary Archives
+
+Supports standard Yomitan / Yomichan `.zip` dictionary & enrichment archives imported via file picker in **Settings → Offline Dictionaries**:
+1. Decompress `.zip` (`fflate.unzipSync`), validate `index.json`, and strip all raw HTML/untrusted tags.
+2. Normalize once at import time directly into the exact same provider-agnostic tables (`dict_en` / `dict_zh` / `dict_ja`, `en_phonetics`, `ja_pitch_accents`, `ja_kanji`, `word_frequencies`) and register metadata in `dictionary_packs` (`origin: 'imported'`).
+3. Users can toggle or remove imported packs independently without affecting any other pack.
 
 ---
 
@@ -683,18 +688,22 @@ export interface VocabularyItem {
 
 ### 9.2 Dexie.js (`GlossaDB`) IndexedDB Schema
 
+All dictionary and enrichment tables are **100% provider-agnostic**; upstream formats and user-imported archives are normalized once during download/import into these canonical tables:
+
 ```typescript
-// Database: "GlossaDB", version 1
+// Database: "GlossaDB", version 1 (provider-agnostic per-language tables + pack-scoped enrichments)
 {
-  vocabulary:      'id, [normalizedTerm+sourceLang], sourceLang, updatedAt, deletedAt, *tags',
-  ecdict:          'wordLower, lemma',
-  cedict:          '++id, simplified, traditional',
-  yomitan_packs:   'packId, enabled, priority',
-  yomitan_terms:   '++id, [packId+expression], [packId+reading], expression, reading',
-  yomitan_meta:    '++id, [packId+expression+mode], expression',
-  lookup_cache:    'cacheKey, expiresAt, providerId',
-  dictionary_packs:'packId, status',
-  sync_meta:       'key'
+  vocabulary:       'id, [normalizedTerm+sourceLang], sourceLang, updatedAt, deletedAt, *tags',
+  dictionary_packs: 'packId, status, origin, category, [sourceLang+targetLang], priority',
+  dict_en:          '++id, [packId+wordLower], packId, wordLower, lemma',
+  dict_zh:          '++id, [packId+simplified], [packId+traditional], packId, simplified, traditional',
+  dict_ja:          '++id, [packId+expression], [packId+reading], packId, expression, reading',
+  en_phonetics:     '++id, [packId+wordLower], packId, wordLower',
+  ja_pitch_accents: '++id, [packId+expression], packId, expression, reading',
+  ja_kanji:         '++id, [packId+literal], packId, literal',
+  word_frequencies: '++id, [packId+lang+term], [lang+term], packId',
+  lookup_cache:     'cacheKey, expiresAt, providerId',
+  sync_meta:        'key'
 }
 ```
 

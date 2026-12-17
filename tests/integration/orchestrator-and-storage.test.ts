@@ -11,9 +11,7 @@ import {
 } from '../../src/core/provider-types';
 import { ProviderRegistry } from '../../src/core/registry';
 import { DEFAULT_USER_SETTINGS } from '../../src/core/settings';
-import { CedictOfflineProvider } from '../../src/providers/dictionary/cedict-offline';
-import { EcdictOfflineProvider } from '../../src/providers/dictionary/ecdict-offline';
-import { YomitanOfflineProvider } from '../../src/providers/dictionary/yomitan-offline';
+import { StandardizedOfflineDictionaryProvider } from '../../src/providers/dictionary/offline-unified';
 import { LookupCacheRepo } from '../../src/storage/cache-repo';
 import { GlossaDB } from '../../src/storage/db';
 import {
@@ -41,64 +39,266 @@ describe('Offline Dictionaries, Yomitan Import, Vocabulary & Export', () => {
     vocabRepo = new VocabularyRepo(() => db);
     packManager = new DictionaryPackManager(() => db);
 
-    await db.ecdict.bulkPut([
+    await db.dictionary_packs.bulkPut([
       {
-        wordLower: 'run',
-        headword: 'run',
-        phonetic: 'rʌn',
-        definition: 'v. move at a speed faster than a walk',
-        translation: 'v. 跑, 运行\nn. 奔跑',
-        collins: 5,
-        oxford: 1,
-        tag: 'cet4 ielts',
-        bnc: 295,
+        packId: 'en-zh',
+        title: 'ECDICT Full',
+        origin: 'catalog',
+        category: 'dictionary',
+        sourceLang: 'en',
+        targetLang: 'zh',
+        version: '2026-01-01',
+        tier: 'full',
+        enabled: true,
+        priority: 100,
+        status: 'ready',
+        entryCount: 2,
+        installedAt: Date.now(),
       },
       {
-        wordLower: 'ran',
-        headword: 'ran',
-        phonetic: 'ræn',
-        translation: 'v. 跑(run的过去式)',
-        exchange: '0:run/1:p',
-        lemma: 'run',
+        packId: 'en-en',
+        title: 'Open English WordNet 2026',
+        origin: 'catalog',
+        category: 'dictionary',
+        sourceLang: 'en',
+        targetLang: 'en',
+        version: '2026-01-01',
+        tier: 'full',
+        enabled: true,
+        priority: 101,
+        status: 'ready',
+        entryCount: 1,
+        installedAt: Date.now(),
+      },
+      {
+        packId: 'zh-en',
+        title: 'CC-CEDICT',
+        origin: 'catalog',
+        category: 'dictionary',
+        sourceLang: 'zh',
+        targetLang: 'en',
+        version: '2026-01-01',
+        tier: 'full',
+        enabled: true,
+        priority: 103,
+        status: 'ready',
+        entryCount: 1,
+        installedAt: Date.now(),
+      },
+      {
+        packId: 'zh-ja',
+        title: 'Kaikki Wiktionary (ZH→JA)',
+        origin: 'catalog',
+        category: 'dictionary',
+        sourceLang: 'zh',
+        targetLang: 'ja',
+        version: '2026-01-01',
+        tier: 'full',
+        enabled: true,
+        priority: 105,
+        status: 'ready',
+        entryCount: 1,
+        installedAt: Date.now(),
+      },
+      {
+        packId: 'ja-en',
+        title: 'JMdict Compact',
+        origin: 'catalog',
+        category: 'dictionary',
+        sourceLang: 'ja',
+        targetLang: 'en',
+        version: '2026-01-01',
+        tier: 'full',
+        enabled: true,
+        priority: 106,
+        status: 'ready',
+        entryCount: 1,
+        installedAt: Date.now(),
       },
     ]);
 
-    await db.cedict.bulkAdd([
+    await db.dict_en.bulkAdd([
       {
+        packId: 'en-zh',
+        targetLang: 'zh',
+        wordLower: 'run',
+        headword: 'run',
+        ipa: [{ text: '/rʌn/' }],
+        inflectionForms: [
+          { label: 'past', form: 'ran' },
+          { label: 'ing', form: 'running' },
+        ],
+        badges: [
+          { scale: 'oxford', label: 'Oxford 3000' },
+          { scale: 'collins', label: 'Collins ★★★★★', rank: 5 },
+          { scale: 'cet4', label: 'CET-4' },
+          { scale: 'ielts', label: 'IELTS' },
+          { scale: 'freq', label: 'BNC #295', rank: 295 },
+        ],
+        senses: [
+          { pos: 'verb', glosses: ['跑, 运行'] },
+          { pos: 'noun', glosses: ['奔跑'] },
+        ],
+      },
+      {
+        packId: 'en-zh',
+        targetLang: 'zh',
+        wordLower: 'ran',
+        headword: 'ran',
+        ipa: [{ text: '/ræn/' }],
+        lemma: 'run',
+        inflectionTags: ['past'],
+        senses: [{ pos: 'verb', glosses: ['跑(run的过去式)'] }],
+      },
+      {
+        packId: 'en-en',
+        targetLang: 'en',
+        wordLower: 'run',
+        headword: 'run',
+        senses: [{ pos: 'verb', glosses: ['move at a speed faster than a walk'] }],
+      },
+    ]);
+
+    await db.en_phonetics.add({
+      packId: 'meta-en-ipa',
+      wordLower: 'run',
+      ipas: [
+        { text: '/ɹʌn/', region: 'us' },
+        { text: '/rʌn/', region: 'uk' },
+      ],
+    });
+
+    await db.dict_zh.bulkAdd([
+      {
+        packId: 'zh-en',
+        targetLang: 'en',
         simplified: '电脑',
         traditional: '電腦',
         pinyin: 'dian4 nao3',
-        glosses: ['computer'],
+        senses: [{ pos: 'entry', glosses: ['computer'] }],
+      },
+      {
+        packId: 'zh-ja',
+        targetLang: 'ja',
+        simplified: '电脑',
+        traditional: '電腦',
+        senses: [{ pos: 'noun', glosses: ['コンピュータ'] }],
       },
     ]);
+
+    await db.dict_ja.bulkAdd([
+      {
+        packId: 'ja-en',
+        targetLang: 'en',
+        expression: '食べる',
+        reading: 'たべる',
+        grammarTags: ['v1'],
+        badges: [{ scale: 'common', label: 'Common' }],
+        rank: 100,
+        senses: [{ pos: 'verb', glosses: ['to eat'] }],
+      },
+    ]);
+
+    await db.ja_pitch_accents.add({
+      packId: 'meta-ja-pitch',
+      expression: '食べる',
+      reading: 'たべる',
+      positions: [2],
+    });
+
+    await db.ja_kanji.add({
+      packId: 'meta-ja-kanji',
+      literal: '食',
+      meanings: ['eat', 'food'],
+      onyomi: ['ショク'],
+      kunyomi: ['た.べる'],
+      jlpt: 4,
+      grade: 2,
+      strokeCount: 9,
+      frequencyRank: 328,
+    });
   });
 
-  it('resolves ECDICT offline entries including lemma follow and badges', async () => {
-    const provider = new EcdictOfflineProvider(() => db);
+  it('resolves standardized EN->ZH & EN->EN offline entries with lemma follow, IPA enrichment, badges & inflection forms', async () => {
+    const provider = new StandardizedOfflineDictionaryProvider(() => db);
     const entries = await provider.lookup(
       { word: 'ran', sourceLang: 'en', targetLang: 'zh-Hans', mode: 'bilingual' },
       { config: {}, secrets: {}, signal: new AbortController().signal },
     );
     expect(entries).toHaveLength(1);
     expect(entries[0]!.headword).toBe('run');
-    expect(entries[0]!.inflection).toMatchObject({ surface: 'ran', lemma: 'run' });
+    expect(entries[0]!.inflection).toMatchObject({ surface: 'ran', lemma: 'run', tags: ['past'] });
+    expect(entries[0]!.inflectionForms).toEqual([
+      { label: 'past', form: 'ran' },
+      { label: 'ing', form: 'running' },
+    ]);
     expect(entries[0]!.badges.some((b) => b.scale === 'oxford')).toBe(true);
     expect(entries[0]!.badges.some((b) => b.scale === 'ielts')).toBe(true);
+    expect(entries[0]!.phonetics.some((p) => p.region === 'us')).toBe(true);
+    expect(entries[0]!.phonetics.some((p) => p.region === 'uk')).toBe(true);
+
+    // EN->EN automatically inherits ECDICT badges, inflection forms & EN IPA bank
+    const enMono = await provider.lookup(
+      { word: 'run', sourceLang: 'en', targetLang: 'en', mode: 'monolingual' },
+      { config: {}, secrets: {}, signal: new AbortController().signal },
+    );
+    expect(enMono).toHaveLength(1);
+    expect(enMono[0]!.badges.some((b) => b.scale === 'oxford')).toBe(true);
+    expect(enMono[0]!.phonetics.some((p) => p.region === 'us')).toBe(true);
   });
 
-  it('resolves CC-CEDICT via S/T headwords with tone-indexed Pinyin', async () => {
-    const provider = new CedictOfflineProvider(() => db);
+  it('resolves standardized ZH->EN & ZH->JA via S/T headwords with cross-enriched tone Pinyin', async () => {
+    const provider = new StandardizedOfflineDictionaryProvider(() => db);
     const entries = await provider.lookup(
       { word: '電腦', sourceLang: 'zh-Hant', targetLang: 'en', mode: 'bilingual' },
       { config: {}, secrets: {}, signal: new AbortController().signal },
     );
     expect(entries).toHaveLength(1);
     expect(entries[0]!.headword).toBe('電腦');
+    expect(entries[0]!.variants).toEqual(['电脑']);
     expect(entries[0]!.phonetics[0]?.pinyinSyllables?.map((s) => s.tone)).toEqual([4, 3]);
     expect(entries[0]!.senses[0]?.glosses).toContain('computer');
+
+    // ZH->JA lacks native pinyin but inherits tone-colored pinyin from ZH->EN automatically
+    const zhJa = await provider.lookup(
+      { word: '电脑', sourceLang: 'zh-Hans', targetLang: 'ja', mode: 'bilingual' },
+      { config: {}, secrets: {}, signal: new AbortController().signal },
+    );
+    expect(zhJa).toHaveLength(1);
+    expect(zhJa[0]!.phonetics[0]?.pinyinSyllables?.map((s) => s.tone)).toEqual([4, 3]);
+    expect(zhJa[0]!.senses[0]?.glosses).toContain('コンピュータ');
   });
 
-  it('imports a Yomitan .zip pack with pitch accent & frequency meta and queries it cleanly', async () => {
+  it('resolves standardized JA->EN with recursive deinflection, Kanjium pitch SVG & KANJIDIC2 breakdown', async () => {
+    const provider = new StandardizedOfflineDictionaryProvider(() => db);
+    const entries = await provider.lookup(
+      {
+        word: '食べました',
+        candidates: [{ surface: '食べました', lemma: '食べる', tags: ['polite', 'past'] }],
+        sourceLang: 'ja',
+        targetLang: 'en',
+        mode: 'bilingual',
+      },
+      { config: {}, secrets: {}, signal: new AbortController().signal },
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.headword).toBe('食べる');
+    expect(entries[0]!.inflection?.lemma).toBe('食べる');
+    expect(entries[0]!.phonetics[0]?.pitchAccents?.[0]?.pattern).toBe(2);
+    expect(entries[0]!.kanji?.[0]).toMatchObject({ literal: '食', jlpt: 4, strokeCount: 9 });
+    expect(entries[0]!.badges.some((b) => b.scale === 'common')).toBe(true);
+
+    // Standalone single-Kanji lookup served directly by KANJIDIC2 when no lexical entry matches
+    const singleKanji = await provider.lookup(
+      { word: '食', sourceLang: 'ja', targetLang: 'en', mode: 'bilingual' },
+      { config: {}, secrets: {}, signal: new AbortController().signal },
+    );
+    expect(singleKanji).toHaveLength(1);
+    expect(singleKanji[0]!.headword).toBe('食');
+    expect(singleKanji[0]!.senses[0]?.glosses).toContain('eat');
+  });
+
+  it('normalizes an imported Yomitan .zip archive directly into provider-agnostic tables and queries/deletes cleanly', async () => {
     const zipBytes = zipSync({
       'index.json': strToU8(
         JSON.stringify({
@@ -122,10 +322,11 @@ describe('Offline Dictionaries, Yomitan Import, Vocabulary & Export', () => {
       ),
     });
 
-    const pack = await packManager.importYomitanZip(zipBytes, 'test.zip');
+    const pack = await packManager.importCustomArchive(zipBytes, 'test.zip');
+    expect(pack.origin).toBe('imported');
     expect(pack.entryCount).toBe(3);
 
-    const provider = new YomitanOfflineProvider(() => db);
+    const provider = new StandardizedOfflineDictionaryProvider(() => db);
     const entries = await provider.lookup(
       {
         word: '食べさせられた',
@@ -139,9 +340,17 @@ describe('Offline Dictionaries, Yomitan Import, Vocabulary & Export', () => {
 
     expect(entries).toHaveLength(1);
     expect(entries[0]!.headword).toBe('食べる');
+    expect(entries[0]!.providerLabel).toBe('Test JMdict-ZH');
     expect(entries[0]!.senses[0]?.glosses).toContain('吃，进食');
     expect(entries[0]!.phonetics[0]?.pitchAccents?.[0]?.pattern).toBe(2);
     expect(entries[0]!.badges.some((b) => b.label.includes('412'))).toBe(true);
+
+    // Deleting the imported pack clears only its own records and leaves other packs intact
+    await packManager.deletePack(pack.packId);
+    const remainingPitch = await db.ja_pitch_accents.where('packId').equals('meta-ja-pitch').count();
+    expect(remainingPitch).toBe(1);
+    const deletedFreq = await db.word_frequencies.where('packId').equals(pack.packId).count();
+    expect(deletedFreq).toBe(0);
   });
 
   it('enforces dictionary-only vocabulary saves without context sentences/URLs and supports JSON/CSV/Anki export', async () => {
@@ -192,14 +401,25 @@ describe('LookupOrchestrator Routing, Monolingual Mode, Temporary Language Switc
     const circuitBreaker = new CircuitBreakerManager();
     const registry = new ProviderRegistry();
 
-    await db.ecdict.put({
-      wordLower: 'pragmatic',
-      headword: 'pragmatic',
-      phonetic: 'præɡˈmætɪk',
-      translation: 'a. 务实的',
-      definition: 'a. dealing with things sensibly',
-      oxford: 1,
-    });
+    await db.dict_en.bulkAdd([
+      {
+        packId: 'en-zh',
+        targetLang: 'zh',
+        wordLower: 'pragmatic',
+        headword: 'pragmatic',
+        ipa: [{ text: '/præɡˈmætɪk/' }],
+        badges: [{ scale: 'oxford', label: 'Oxford 3000' }],
+        senses: [{ pos: 'adj', glosses: ['务实的'] }],
+      },
+      {
+        packId: 'en-en',
+        targetLang: 'en',
+        wordLower: 'pragmatic',
+        headword: 'pragmatic',
+        ipa: [{ text: '/præɡˈmætɪk/' }],
+        senses: [{ pos: 'adj', glosses: ['dealing with things sensibly'] }],
+      },
+    ]);
 
     await vocabRepo.upsert({
       term: 'pragmatic',
@@ -208,7 +428,7 @@ describe('LookupOrchestrator Routing, Monolingual Mode, Temporary Language Switc
       savedSenses: [{ id: 's1', partOfSpeech: 'a.', glosses: ['务实的'] }],
     });
 
-    registry.register(new EcdictOfflineProvider(() => db));
+    registry.register(new StandardizedOfflineDictionaryProvider(() => db));
 
     // Mock Moedict for ZH -> ZH monolingual mode
     const mockMoedict: DictionaryProvider = {
@@ -299,7 +519,7 @@ describe('LookupOrchestrator Routing, Monolingual Mode, Temporary Language Switc
     );
     expect(dictRes.mode).toBe('dictionary');
     expect(dictRes.targetLang).toBe('zh-Hans');
-    expect(dictRes.dictionaryEntries[0]?.providerId).toBe('ecdict-offline');
+    expect(dictRes.dictionaryEntries[0]?.providerId).toBe('offline-dict');
     expect(dictRes.savedItem?.term).toBe('pragmatic');
 
     // 2. Temporary hover target override (EN -> EN monolingual) does NOT alter default targetLang for next lookup

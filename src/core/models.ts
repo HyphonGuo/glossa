@@ -111,6 +111,7 @@ export interface DictionaryEntry {
   mode: 'bilingual' | 'monolingual';
   phonetics: Phonetic[];
   inflection?: InflectionInfo;
+  inflectionForms?: Array<{ label: string; form: string }>;
   badges: ProficiencyBadge[];
   senses: Sense[];
   kanji?: KanjiSummary[];
