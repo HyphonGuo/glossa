@@ -7,7 +7,6 @@ import {
   formatToneMarkedPinyin,
   parsePinyin,
   toSimplifiedChinese,
-  toTraditionalChinese,
 } from '../../src/linguistics/zh-normalizer';
 
 describe('Selection Classifier (Intl.Segmenter)', () => {
@@ -118,8 +117,7 @@ describe('English, Japanese & Chinese Linguistics', () => {
     ]);
   });
 
-  it('normalizes S↔T Chinese and parses numbered Pinyin with accurate tone marks', () => {
-    expect(toTraditionalChinese('电脑翻译')).toBe('電腦翻譯');
+  it('normalizes Chinese to Simplified and parses numbered Pinyin with accurate tone marks', () => {
     expect(toSimplifiedChinese('電腦翻譯')).toBe('电脑翻译');
 
     const syllables = parsePinyin('zhong1 guo2 lv3 xing2 de5');

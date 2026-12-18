@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { CornerDownRight } from 'lucide-react';
 import type { DictionaryEntry, FuriganaSegment } from '../../core/models';
 import { Badge } from '../primitives/Badge';
@@ -23,12 +24,12 @@ function FuriganaHeadword({
     <ruby>
       {furigana.map((seg, i) =>
         seg.ruby ? (
-          <span key={i}>
+          <Fragment key={i}>
             {seg.base}
             <rt className="text-[10px] font-normal text-[var(--gl-fg-muted)]">{seg.ruby}</rt>
-          </span>
+          </Fragment>
         ) : (
-          <span key={i}>{seg.base}</span>
+          <Fragment key={i}>{seg.base}</Fragment>
         ),
       )}
     </ruby>

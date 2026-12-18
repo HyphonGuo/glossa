@@ -42,7 +42,7 @@ export class JishoProvider implements DictionaryProvider {
   readonly configSchema = [];
 
   supportsPair(sourceLang: ConcreteLang, targetLang: ConcreteLang): boolean {
-    return toBaseLang(sourceLang) === 'ja' && (toBaseLang(targetLang) === 'en' || toBaseLang(targetLang) === 'zh');
+    return toBaseLang(sourceLang) === 'ja' && toBaseLang(targetLang) === 'en';
   }
 
   async healthCheck(ctx: ProviderContext): Promise<ProviderHealth> {

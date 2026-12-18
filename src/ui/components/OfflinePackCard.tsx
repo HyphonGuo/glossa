@@ -21,12 +21,14 @@ export function OfflinePackCard({
 }: OfflinePackCardProps) {
   const status = record?.status;
   const isActive = status === 'downloading' || status === 'parsing' || status === 'indexing';
+  const isDeleting = status === 'deleting';
   const isReadyFull = status === 'ready' && record?.tier !== 'starter';
   const isStarter = status === 'ready' && record?.tier === 'starter';
   const isError = status === 'error';
   const downloadDone = status === 'parsing' || status === 'indexing' || status === 'ready';
   const downloadPct = Math.max(0, Math.min(100, record?.downloadPct ?? 0));
   const indexPct = Math.max(0, Math.min(100, record?.indexPct ?? 0));
+  const deletePct = Math.max(0, Math.min(100, record?.deletePct ?? 0));
 
   return (
     <div className="flex flex-col justify-between gap-3 rounded-2xl bg-[var(--gl-surface-subtle)] p-4 text-xs transition-colors">
@@ -56,6 +58,12 @@ export function OfflinePackCard({
                       : 'Indexing'}
                 </Badge>
               )}
+              {isDeleting && (
+                <Badge variant="danger">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  Deleting
+                </Badge>
+              )}
               {isError && <Badge variant="danger">Error</Badge>}
             </div>
             <p className="m-0 text-xs leading-relaxed text-[var(--gl-fg-muted)]">
@@ -64,7 +72,12 @@ export function OfflinePackCard({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            {isActive ? (
+            {isDeleting ? (
+              <Button variant="ghost" size="sm" disabled>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Removing…
+              </Button>
+            ) : isActive ? (
               <Button
                 variant="ghost"
                 size="sm"
@@ -196,6 +209,30 @@ export function OfflinePackCard({
                 />
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Deletion Progress Panel */}
+      {isDeleting && (
+        <div className="space-y-1.5 rounded-xl bg-[var(--gl-surface)] p-3">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="flex min-w-0 items-center gap-1.5 font-semibold text-[var(--gl-danger)]">
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+              <span className="truncate">{record?.deleteDetail ?? 'Removing entries…'}</span>
+            </span>
+            <span className="shrink-0 font-mono font-semibold text-[var(--gl-danger)]">
+              {deletePct}%
+            </span>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--gl-border)]">
+            <div
+              className="h-full rounded-full transition-all duration-150"
+              style={{
+                width: `${Math.max(3, deletePct)}%`,
+                backgroundColor: 'var(--gl-danger)',
+              }}
+            />
           </div>
         </div>
       )}

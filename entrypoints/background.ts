@@ -119,7 +119,6 @@ async function focusOrOpenTab(url: string): Promise<void> {
 function mapLangToTtsLocale(lang: ConcreteLang): string {
   if (lang === 'en') return 'en-US';
   if (lang === 'ja') return 'ja-JP';
-  if (lang === 'zh-Hant') return 'zh-TW';
   return 'zh-CN';
 }
 
@@ -367,6 +366,11 @@ export default defineBackground(() => {
             configuredSecrets: secretSummary[p.id] ?? [],
           }),
         );
+      }
+
+      case 'LIST_ROUTING_PAIRS': {
+        const settings = await getUserSettings();
+        return registry.listRoutingPairs(settings);
       }
 
       case 'CHECK_PROVIDER_HEALTH': {

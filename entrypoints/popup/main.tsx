@@ -26,7 +26,8 @@ import { Input } from '../../src/ui/primitives/Input';
 function PopupApp() {
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_USER_SETTINGS);
   const [query, setQuery] = useState('');
-  const [selectedMode, setSelectedMode] = useState<LookupMode>('dictionary');
+  const [selectedMode, setSelectedMode] = useState<LookupMode>(DEFAULT_USER_SETTINGS.defaultMode);
+  const userToggledModeRef = useRef(false);
   const [loading, setLoading] = useState(false);
   const [response, setResponse] = useState<LookupResponse | null>(null);
   const [tempSourceLang, setTempSourceLang] = useState<ConcreteLang | undefined>(undefined);
@@ -40,7 +41,14 @@ function PopupApp() {
   useResolvedDarkMode(settings.theme, true);
 
   useEffect(() => {
-    void sendRpc({ type: 'GET_SETTINGS' }).then(setSettings).catch(() => {});
+    void sendRpc({ type: 'GET_SETTINGS' })
+      .then((s) => {
+        setSettings(s);
+        if (!userToggledModeRef.current) {
+          setSelectedMode(s.defaultMode);
+        }
+      })
+      .catch(() => {});
 
     chrome.tabs?.query({ active: true, currentWindow: true }, (tabs) => {
       const rawUrl = tabs[0]?.url;
@@ -110,6 +118,7 @@ function PopupApp() {
     const nextMode: LookupMode = opts?.modeOverride ?? selectedMode;
 
     if (opts?.modeOverride) {
+      userToggledModeRef.current = true;
       setSelectedMode(opts.modeOverride);
     }
     setTempSourceLang(nextSrc);

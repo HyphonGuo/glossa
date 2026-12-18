@@ -53,10 +53,8 @@ export interface ZhDictRecord {
   id?: number;
   packId: string;
   targetLang: BaseLang;
-  simplified: string;
-  traditional: string;
+  headword: string;
   pinyin?: string;
-  zhuyin?: string;
   badges?: ProficiencyBadge[];
   rank?: number;
   senses: StandardizedSense[];
@@ -141,13 +139,16 @@ export interface PackRecord {
   tier?: 'starter' | 'full';
   enabled: boolean;
   priority: number;
-  status: 'pending' | 'downloading' | 'parsing' | 'indexing' | 'ready' | 'error';
+  status: 'pending' | 'downloading' | 'parsing' | 'indexing' | 'deleting' | 'ready' | 'error';
   /** Step 1: Download progress (0–100) */
   downloadPct?: number;
   downloadDetail?: string;
   /** Step 2: Parse & Index progress (0–100) */
   indexPct?: number;
   indexDetail?: string;
+  /** Deletion progress (0–100) */
+  deletePct?: number;
+  deleteDetail?: string;
   entryCount: number;
   byteSize?: number;
   attribution?: string;
@@ -180,7 +181,7 @@ export class GlossaDB extends Dexie {
         'id, [normalizedTerm+sourceLang], sourceLang, updatedAt, deletedAt, *tags',
       dictionary_packs: 'packId, status, origin, category, [sourceLang+targetLang], priority',
       dict_en: '++id, [packId+wordLower], packId, wordLower, lemma',
-      dict_zh: '++id, [packId+simplified], [packId+traditional], packId, simplified, traditional',
+      dict_zh: '++id, [packId+headword], packId, headword',
       dict_ja: '++id, [packId+expression], [packId+reading], packId, expression, reading',
       en_phonetics: '++id, [packId+wordLower], packId, wordLower',
       ja_pitch_accents: '++id, [packId+expression], packId, expression, reading',

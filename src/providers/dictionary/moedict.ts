@@ -30,7 +30,6 @@ interface MoedictDefinition {
 }
 
 interface MoedictHeteronym {
-  bopomofo?: string;
   pinyin?: string;
   definitions?: MoedictDefinition[];
 }
@@ -54,9 +53,9 @@ interface MoedictResponse {
 }
 
 /**
- * Strips Moedict cross-reference markers (`~`, backticks) and any HTML safely into plain text.
+ * Strips Moedict cross-reference markers (`~`, backticks) and HTML safely into Simplified Chinese plain text.
  */
-export function cleanMoedictText(raw: string | undefined, targetLang: ConcreteLang): string {
+export function cleanMoedictText(raw: string | undefined): string {
   if (!raw) return '';
   const stripped = stripHtmlToPlainText(raw)
     .replace(/[`~]/g, '')
@@ -64,14 +63,14 @@ export function cleanMoedictText(raw: string | undefined, targetLang: ConcreteLa
     .replace(/臺⃝/g, '[台] ')
     .replace(/\s+/g, ' ')
     .trim();
-  return targetLang === 'zh-Hans' ? toSimplifiedChinese(stripped) : stripped;
+  return toSimplifiedChinese(stripped);
 }
 
 export class MoedictProvider implements DictionaryProvider {
   readonly id = 'moedict';
   readonly name = 'Moedict (萌典)';
   readonly description =
-    'Monolingual Chinese explanations powered by Cross-Strait Dictionary (兩岸詞典) & Revised Mandarin Dictionary with automatic S↔T normalization.';
+    'Monolingual Simplified Chinese explanations powered by Moedict.';
   readonly kind = 'dictionary' as const;
   readonly locality = 'cloud' as const;
   readonly requiresApiKey = false;
@@ -142,17 +141,13 @@ export class MoedictProvider implements DictionaryProvider {
     targetLang: ConcreteLang,
     label: string,
   ): DictionaryEntry | null {
-    const rawTitle = cleanMoedictText(data.title ?? data.t, 'zh-Hant');
-    if (!rawTitle) return null;
-
-    const headword = targetLang === 'zh-Hans' ? toSimplifiedChinese(rawTitle) : rawTitle;
-    const variants = rawTitle !== headword ? [rawTitle] : undefined;
+    const headword = cleanMoedictText(data.title ?? data.t);
+    if (!headword) return null;
 
     // Normalize both /uni/ (`heteronyms`) and /c/ (`h`) shapes
     const heteronyms: MoedictHeteronym[] =
       data.heteronyms ??
       (data.h ?? []).map((h) => ({
-        bopomofo: h.b,
         pinyin: h.p,
         definitions: (h.d ?? []).map((d) => ({
           def: d.f,
@@ -171,7 +166,6 @@ export class MoedictProvider implements DictionaryProvider {
     for (const h of heteronyms) {
       if (h.pinyin) {
         const cleanPinyin = stripHtmlToPlainText(h.pinyin).replace(/[`~]/g, '').trim();
-        // Extract first reading if Cross-Strait lists multiple separated by spaces/parens
         const primaryPinyin = cleanPinyin.split(/\s*\(/)[0]?.trim() || cleanPinyin;
         const syllables = parsePinyin(primaryPinyin);
         phonetics.push({
@@ -181,32 +175,22 @@ export class MoedictProvider implements DictionaryProvider {
           pinyinSyllables: syllables,
         });
       }
-      if (h.bopomofo) {
-        const cleanZhuyin = stripHtmlToPlainText(h.bopomofo).replace(/[`~]/g, '').trim();
-        if (cleanZhuyin) {
-          phonetics.push({
-            system: 'zhuyin',
-            text: cleanZhuyin,
-            region: 'tw',
-          });
-        }
-      }
 
       for (const d of (h.definitions ?? []).slice(0, 10)) {
-        const def = cleanMoedictText(d.def, targetLang);
+        const def = cleanMoedictText(d.def);
         if (!def) continue;
-        const pos = cleanMoedictText(d.type, targetLang) || '释义';
+        const pos = cleanMoedictText(d.type) || '释义';
         const examples = [...(d.example ?? []), ...(d.quote ?? [])]
           .slice(0, 2)
-          .map((ex) => ({ source: cleanMoedictText(ex, targetLang) }))
+          .map((ex) => ({ source: cleanMoedictText(ex) }))
           .filter((e) => e.source.length > 0);
         const synonyms = d.synonyms
-          ? cleanMoedictText(d.synonyms, targetLang)
+          ? cleanMoedictText(d.synonyms)
               .split(/[、,，\s]+/)
               .filter(Boolean)
           : undefined;
         const antonyms = d.antonyms
-          ? cleanMoedictText(d.antonyms, targetLang)
+          ? cleanMoedictText(d.antonyms)
               .split(/[、,，\s]+/)
               .filter(Boolean)
           : undefined;
@@ -227,7 +211,6 @@ export class MoedictProvider implements DictionaryProvider {
     return {
       headword,
       reading: phonetics.find((p) => p.system === 'pinyin')?.text,
-      variants,
       sourceLang,
       targetLang,
       mode: 'monolingual',
@@ -237,7 +220,7 @@ export class MoedictProvider implements DictionaryProvider {
       providerId: this.id,
       providerLabel: label,
       sourceLocality: 'cloud',
-      attribution: '萌典 (g0v Moedict / MOE Taiwan)',
+      attribution: '萌典 (g0v Moedict)',
       fetchedAt: Date.now(),
     };
   }

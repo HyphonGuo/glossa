@@ -98,11 +98,13 @@ export class JotobaProvider implements DictionaryProvider {
   readonly kind = 'dictionary' as const;
   readonly locality = 'cloud' as const;
   readonly requiresApiKey = false;
-  readonly supportedPairs = ['JA → EN', 'JA → ZH', 'EN → JA'];
+  readonly supportedPairs = ['JA → EN', 'EN → JA'];
   readonly configSchema = [];
 
   supportsPair(sourceLang: ConcreteLang, targetLang: ConcreteLang): boolean {
-    return toBaseLang(sourceLang) === 'ja' || toBaseLang(targetLang) === 'ja';
+    const src = toBaseLang(sourceLang);
+    const tgt = toBaseLang(targetLang);
+    return (src === 'ja' && tgt === 'en') || (src === 'en' && tgt === 'ja');
   }
 
   async healthCheck(ctx: ProviderContext): Promise<ProviderHealth> {

@@ -20,38 +20,17 @@ function getTwToCn(): ConverterFn {
   return twToCnConverter;
 }
 
-export function toTraditionalChinese(text: string): string {
-  if (!text) return text;
-  return getCnToTw()(text);
-}
-
 export function toSimplifiedChinese(text: string): string {
   if (!text) return text;
   return getTwToCn()(text);
 }
 
 /**
- * Detects whether a Chinese string is predominantly Simplified or Traditional
- * by comparing OpenCC round-trip differences.
+ * Internal helper used solely to query upstream APIs whose URL keys are Traditional (e.g. moedict.tw).
  */
-export function detectChineseScriptVariant(text: string): 'zh-Hans' | 'zh-Hant' | 'neutral' {
-  if (!text) return 'neutral';
-  const asSimp = toSimplifiedChinese(text);
-  const asTrad = toTraditionalChinese(text);
-  const simpDiffs = countDiffChars(text, asSimp);
-  const tradDiffs = countDiffChars(text, asTrad);
-  if (simpDiffs > tradDiffs) return 'zh-Hant';
-  if (tradDiffs > simpDiffs) return 'zh-Hans';
-  return 'neutral';
-}
-
-function countDiffChars(a: string, b: string): number {
-  const len = Math.min(a.length, b.length);
-  let diffs = Math.abs(a.length - b.length);
-  for (let i = 0; i < len; i++) {
-    if (a[i] !== b[i]) diffs++;
-  }
-  return diffs;
+export function toTraditionalChinese(text: string): string {
+  if (!text) return text;
+  return getCnToTw()(text);
 }
 
 const TONE_MARKS: Record<string, [string, string, string, string, string]> = {

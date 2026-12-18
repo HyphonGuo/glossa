@@ -1,7 +1,7 @@
 import { strFromU8, unzipSync } from 'fflate';
 import type { BaseLang, ProficiencyBadge } from '../core/models';
 import { parseEcdictExchange } from '../linguistics/deinflect-en';
-import { toSimplifiedChinese, toTraditionalChinese } from '../linguistics/zh-normalizer';
+import { toSimplifiedChinese } from '../linguistics/zh-normalizer';
 import { stripHtmlToPlainText } from '../providers/sanitize';
 import type {
   EnDictRecord,
@@ -120,7 +120,15 @@ export function extractYomitanGlossText(node: unknown, depth = 0): string {
       return extractYomitanGlossText(obj.content, depth + 1);
     }
     const data = obj.data as Record<string, unknown> | undefined;
-    if (data?.content === 'backlink' || data?.content === 'attribution') {
+    if (
+      data?.content === 'backlink' ||
+      data?.content === 'attribution' ||
+      data?.content === 'details-entry-examples' ||
+      data?.content === 'extra-info' ||
+      data?.content === 'example-sentence' ||
+      data?.content === 'examples' ||
+      data?.content === 'summary-entry'
+    ) {
       return '';
     }
     const tag = typeof obj.tag === 'string' ? obj.tag.toLowerCase() : '';
@@ -139,7 +147,8 @@ export function extractYomitanGlossText(node: unknown, depth = 0): string {
 }
 
 /**
- * Extracts glosses and example sentences from Kaikki/JMdict structured-content Yomitan definitions.
+ * Extracts glosses and structured bilingual example sentences from Kaikki/JMdict
+ * structured-content Yomitan definitions (keeping nested examples out of gloss text).
  */
 export function extractYomitanGlossesAndExamples(rawList: unknown[]): {
   glosses: string[];
@@ -147,6 +156,71 @@ export function extractYomitanGlossesAndExamples(rawList: unknown[]): {
 } {
   const glosses: string[] = [];
   const examples: Array<{ source: string; translation?: string }> = [];
+
+  const extractRawPlainText = (node: unknown, depth = 0): string => {
+    if (depth > 16 || node == null) return '';
+    if (typeof node === 'string') return stripHtmlToPlainText(node);
+    if (typeof node === 'number' || typeof node === 'boolean') return String(node);
+    if (Array.isArray(node)) {
+      return node.map((c) => extractRawPlainText(c, depth + 1)).filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+    }
+    if (typeof node === 'object') {
+      const o = node as Record<string, unknown>;
+      const tag = typeof o.tag === 'string' ? o.tag.toLowerCase() : '';
+      if (tag === 'script' || tag === 'style' || tag === 'img' || tag === 'iframe' || tag === 'rt' || tag === 'rp') {
+        return '';
+      }
+      if ('content' in o) return extractRawPlainText(o.content, depth + 1);
+      if (typeof o.text === 'string') return stripHtmlToPlainText(o.text);
+    }
+    return '';
+  };
+
+  const extractExampleNodes = (node: unknown, depth = 0) => {
+    if (depth > 16 || node == null || examples.length >= 3) return;
+    if (Array.isArray(node)) {
+      for (const child of node) extractExampleNodes(child, depth + 1);
+      return;
+    }
+    if (typeof node !== 'object') return;
+    const obj = node as Record<string, unknown>;
+    const data = obj.data as Record<string, unknown> | undefined;
+
+    if (data?.content === 'example-sentence') {
+      const children = Array.isArray(obj.content) ? obj.content : [obj.content];
+      let source = '';
+      let translation = '';
+      for (const child of children) {
+        if (child && typeof child === 'object') {
+          const cObj = child as Record<string, unknown>;
+          const cData = cObj.data as Record<string, unknown> | undefined;
+          if (cData?.content === 'example-sentence-a') {
+            source = extractRawPlainText(cObj.content, depth + 1);
+            continue;
+          }
+          if (cData?.content === 'example-sentence-b') {
+            translation = extractRawPlainText(cObj.content, depth + 1);
+            continue;
+          }
+        }
+      }
+      if (!source) source = extractRawPlainText(obj.content, depth + 1);
+      if (source && examples.length < 3) {
+        examples.push({ source, translation: translation || undefined });
+      }
+      return;
+    }
+
+    if (data?.content === 'examples') {
+      const text = extractRawPlainText(obj.content, depth + 1);
+      if (text && examples.length < 3) examples.push({ source: text });
+      return;
+    }
+
+    if ('content' in obj) {
+      extractExampleNodes(obj.content, depth + 1);
+    }
+  };
 
   const walk = (node: unknown, depth = 0) => {
     if (depth > 16 || node == null) return;
@@ -166,21 +240,27 @@ export function extractYomitanGlossesAndExamples(rawList: unknown[]): {
         return;
       }
       const data = obj.data as Record<string, unknown> | undefined;
-      if (data?.content === 'backlink' || data?.content === 'attribution') return;
-      if (data?.content === 'examples' || data?.content === 'example-sentence') {
-        const text = extractYomitanGlossText(obj.content, depth + 1);
-        if (text && examples.length < 3) {
-          examples.push({ source: text });
-        }
+      if (data?.content === 'backlink' || data?.content === 'attribution' || data?.content === 'summary-entry') {
+        return;
+      }
+      if (
+        data?.content === 'details-entry-examples' ||
+        data?.content === 'extra-info' ||
+        data?.content === 'examples' ||
+        data?.content === 'example-sentence'
+      ) {
+        extractExampleNodes(obj, depth + 1);
         return;
       }
       if (data?.content === 'glosses' && Array.isArray(obj.content)) {
         for (const li of obj.content) {
+          extractExampleNodes(li, depth + 1);
           const text = extractYomitanGlossText(li, depth + 1);
           if (text) glosses.push(text);
         }
         return;
       }
+      extractExampleNodes(obj, depth + 1);
       const text = extractYomitanGlossText(obj, depth + 1);
       if (text) glosses.push(text);
     }
@@ -592,8 +672,7 @@ export function cedictRecordToStandardized(
   return {
     packId,
     targetLang: 'en',
-    simplified: rec.simplified.trim(),
-    traditional: (rec.traditional || rec.simplified).trim(),
+    headword: rec.simplified.trim(),
     pinyin: rec.pinyin.trim(),
     senses: [{ pos: 'entry', glosses: rec.glosses.map((g) => stripHtmlToPlainText(g)).filter(Boolean) }],
   };
@@ -606,8 +685,7 @@ export function parseCedictText(rawText: string, packId = 'zh-en'): ZhDictRecord
     if (!line || line.startsWith('#')) continue;
     const m = line.match(regex);
     if (!m) continue;
-    const traditional = m[1]!.trim();
-    const simplified = m[2]!.trim();
+    const headword = m[2]!.trim();
     const pinyin = m[3]!.trim();
     const glosses = m[4]!
       .split('/')
@@ -617,8 +695,7 @@ export function parseCedictText(rawText: string, packId = 'zh-en'): ZhDictRecord
     out.push({
       packId,
       targetLang: 'en',
-      simplified,
-      traditional,
+      headword,
       pinyin,
       senses: [{ pos: 'entry', glosses }],
     });
@@ -627,13 +704,12 @@ export function parseCedictText(rawText: string, packId = 'zh-en'): ZhDictRecord
 }
 
 // =============================================================================
-// 5. Moedict Revised JSON -> Standardized ZhDictRecord[] (ZH -> ZH)
+// 5. Moedict Revised JSON -> Standardized Simplified Chinese ZhDictRecord[] (ZH -> ZH)
 // =============================================================================
 
 interface RawMoedictRevisedEntry {
   title?: string;
   heteronyms?: Array<{
-    bopomofo?: string;
     pinyin?: string;
     definitions?: Array<{
       def?: string;
@@ -648,7 +724,7 @@ interface RawMoedictRevisedEntry {
 
 function cleanMoedictField(raw?: string): string {
   if (!raw) return '';
-  return stripHtmlToPlainText(raw).replace(/[`~]/g, '').replace(/\s+/g, ' ').trim();
+  return toSimplifiedChinese(stripHtmlToPlainText(raw).replace(/[`~]/g, '').replace(/\s+/g, ' ').trim());
 }
 
 export function parseMoedictRevisedEntries(
@@ -658,10 +734,10 @@ export function parseMoedictRevisedEntries(
   const out: ZhDictRecord[] = [];
 
   for (const item of entries) {
-    const traditional = cleanMoedictField(item.title);
+    const rawTitle = stripHtmlToPlainText(item.title ?? '').replace(/[`~]/g, '').trim();
     // Skip MOE private-use glyph placeholder entries like "{[8ff0]}"
-    if (!traditional || traditional.includes('{[')) continue;
-    const simplified = toSimplifiedChinese(traditional);
+    if (!rawTitle || rawTitle.includes('{[')) continue;
+    const headword = toSimplifiedChinese(rawTitle);
 
     for (const h of item.heteronyms ?? []) {
       const senses: StandardizedSense[] = [];
@@ -696,13 +772,12 @@ export function parseMoedictRevisedEntries(
       }
 
       if (senses.length === 0) continue;
+      const cleanPinyin = stripHtmlToPlainText(h.pinyin ?? '').replace(/[`~]/g, '').replace(/\s+/g, ' ').trim();
       out.push({
         packId,
         targetLang: 'zh',
-        simplified,
-        traditional,
-        pinyin: cleanMoedictField(h.pinyin) || undefined,
-        zhuyin: cleanMoedictField(h.bopomofo) || undefined,
+        headword,
+        pinyin: cleanPinyin || undefined,
         senses,
       });
     }
@@ -790,9 +865,8 @@ function parseYomitanFilesToZh(
       const { glosses, examples } = extractYomitanGlossesAndExamples(rawGlosses);
       if (glosses.length === 0) continue;
 
-      const simplified = toSimplifiedChinese(expr);
-      const traditional = toTraditionalChinese(expr);
-      const key = `${simplified}|${traditional}|${reading}`;
+      const headword = toSimplifiedChinese(expr);
+      const key = `${headword}|${reading}`;
 
       const sense: StandardizedSense = {
         pos,
@@ -811,8 +885,7 @@ function parseYomitanFilesToZh(
         grouped.set(key, {
           packId,
           targetLang,
-          simplified,
-          traditional,
+          headword,
           pinyin: reading || undefined,
           rank,
           senses: [sense],
@@ -832,10 +905,13 @@ export function parseYomitanZipToZh(
   return parseYomitanFilesToZh(unzipSync(zipBytes), packId, targetLang);
 }
 
+const KANA_ONLY_RE = /^[ぁ-ゟァ-ヿー]+$/;
+
 function parseYomitanFilesToJa(
   files: Record<string, Uint8Array>,
   packId: string,
   targetLang: BaseLang,
+  readingIndex?: Map<string, string>,
 ): JaDictRecord[] {
   const termFiles = Object.keys(files)
     .filter((f) => /(?:^|\/)term_bank_\d+\.json$/i.test(f))
@@ -850,7 +926,11 @@ function parseYomitanFilesToJa(
       if (!Array.isArray(row) || row.length < 6) continue;
       const expression = stripHtmlToPlainText(String(row[0] ?? ''));
       if (!expression) continue;
-      const reading = stripHtmlToPlainText(String(row[1] ?? '')) || expression;
+      const rawReading = stripHtmlToPlainText(String(row[1] ?? ''));
+      const reading =
+        rawReading ||
+        readingIndex?.get(expression) ||
+        (KANA_ONLY_RE.test(expression) ? expression : '');
       const defTags = stripHtmlToPlainText(String(row[2] ?? ''));
       const rawRules = stripHtmlToPlainText(String(row[3] ?? ''));
       const rank = Number(row[4] ?? 0);
@@ -863,10 +943,21 @@ function parseYomitanFilesToJa(
       const posToken = tagsList.find((t) => t !== '⭐' && t !== 'common' && t !== 'P') || rawRules || 'entry';
       const grammarTags = rawRules ? rawRules.split(/\s+/).filter(Boolean) : [];
 
+      const normGlosses = targetLang === 'zh' ? glosses.map(toSimplifiedChinese) : glosses;
+      const normExamples =
+        examples.length > 0
+          ? targetLang === 'zh'
+            ? examples.map((ex) => ({
+                source: ex.source,
+                translation: ex.translation ? toSimplifiedChinese(ex.translation) : undefined,
+              }))
+            : examples
+          : undefined;
+
       const sense: StandardizedSense = {
         pos: normalizePos(posToken),
-        glosses,
-        examples: examples.length > 0 ? examples : undefined,
+        glosses: normGlosses,
+        examples: normExamples,
       };
       const senseKey = `${sense.pos}|${sense.glosses.join('|')}`;
       const key = `${expression}|${reading}`;
@@ -905,8 +996,23 @@ export function parseYomitanZipToJa(
   zipBytes: Uint8Array,
   packId: string,
   targetLang: BaseLang,
+  readingIndex?: Map<string, string>,
 ): JaDictRecord[] {
-  return parseYomitanFilesToJa(unzipSync(zipBytes), packId, targetLang);
+  return parseYomitanFilesToJa(unzipSync(zipBytes), packId, targetLang, readingIndex);
+}
+
+/**
+ * Extracts a lightweight `expression -> kana reading` map from a pitch-accent zip
+ * so Japanese dictionaries without native kana readings (e.g. Kaikki JA->ZH) index full readings once at download time.
+ */
+export function buildJaReadingIndexFromPitchZip(zipBytes: Uint8Array): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const rec of parseKanjiumPitchZip(zipBytes, '_reading_index')) {
+    if (rec.expression && rec.reading && !map.has(rec.expression)) {
+      map.set(rec.expression, rec.reading);
+    }
+  }
+  return map;
 }
 
 // =============================================================================

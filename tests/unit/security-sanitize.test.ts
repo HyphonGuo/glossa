@@ -60,7 +60,7 @@ describe('Zero Raw HTML Injection & URL Sanitization', () => {
   });
 
   it('cleans Moedict markup & Yomitan structured content safely', () => {
-    expect(cleanMoedictText('`電腦~ <b>測試</b>', 'zh-Hans')).toBe('电脑 测试');
+    expect(cleanMoedictText('`電腦~ <b>測試</b>')).toBe('电脑 测试');
 
     const yomitanTree = {
       type: 'structured-content',

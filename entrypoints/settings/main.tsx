@@ -20,9 +20,10 @@ import '../../src/ui/styles/extension-pages.css';
 import {
   sendRpc,
   type ProviderMetaDTO,
+  type RoutingPairDTO,
   type SyncStatusDTO,
 } from '../../src/core/messaging';
-import type { ConcreteLang } from '../../src/core/models';
+import type { BaseLang, ConcreteLang, LookupMode } from '../../src/core/models';
 import {
   DEFAULT_USER_SETTINGS,
   type SyncProviderId,
@@ -38,6 +39,7 @@ import { GitHubGistSyncProvider } from '../../src/sync/gist-provider';
 import { WebDavSyncProvider } from '../../src/sync/webdav-provider';
 import { ConfigForm } from '../../src/ui/components/ConfigForm';
 import { OfflinePackCard } from '../../src/ui/components/OfflinePackCard';
+import { RoutingPairCard } from '../../src/ui/components/RoutingPairCard';
 import { useResolvedDarkMode } from '../../src/ui/lib/theme';
 import { Badge } from '../../src/ui/primitives/Badge';
 import { Button } from '../../src/ui/primitives/Button';
@@ -47,6 +49,7 @@ import { GlSelect, type SelectOption } from '../../src/ui/primitives/Select';
 import { GlSwitch } from '../../src/ui/primitives/Switch';
 
 type SettingsTab = 'general' | 'providers' | 'dictionaries' | 'sync';
+type ProviderSubTab = 'dictionary' | 'translation' | 'routing';
 type DictSubTab = 'en' | 'zh' | 'ja' | 'enrichments' | 'custom';
 const VALID_TABS = new Set<SettingsTab>(['general', 'providers', 'dictionaries', 'sync']);
 
@@ -55,7 +58,6 @@ const webdavSchema = new WebDavSyncProvider().configSchema;
 
 const TARGET_LANG_OPTIONS: Array<SelectOption<ConcreteLang>> = [
   { value: 'zh-Hans', label: '简体中文 (Default)' },
-  { value: 'zh-Hant', label: '繁體中文' },
   { value: 'en', label: 'English' },
   { value: 'ja', label: '日本語' },
 ];
@@ -64,6 +66,11 @@ const TRIGGER_OPTIONS: Array<SelectOption<TriggerMode>> = [
   { value: 'icon', label: 'Show floating Glossa icon on select' },
   { value: 'instant', label: 'Open popover immediately on select' },
   { value: 'manual', label: 'Manual only (right-click context menu)' },
+];
+
+const DEFAULT_MODE_SEGMENTS: Array<{ value: LookupMode; label: string }> = [
+  { value: 'dictionary', label: 'Dictionary' },
+  { value: 'translation', label: 'Translation' },
 ];
 
 const THEME_SEGMENTS: Array<{ value: ThemeMode; label: string; icon: typeof Sun }> = [
@@ -110,9 +117,14 @@ async function requestPackPermissions(origins: string[]): Promise<boolean> {
 function SettingsPage() {
   const hashTab = window.location.hash.replace('#', '') as SettingsTab;
   const [tab, setTab] = useState<SettingsTab>(VALID_TABS.has(hashTab) ? hashTab : 'general');
+  const [providerSubTab, setProviderSubTab] = useState<ProviderSubTab>('dictionary');
+  const [routingKindFilter, setRoutingKindFilter] = useState<'dictionary' | 'translation'>('dictionary');
+  const [routingLangFilter, setRoutingLangFilter] = useState<'all' | BaseLang>('all');
+  const [expandedRoutingKeys, setExpandedRoutingKeys] = useState<Set<string>>(() => new Set());
   const [dictSubTab, setDictSubTab] = useState<DictSubTab>('en');
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_USER_SETTINGS);
   const [providers, setProviders] = useState<ProviderMetaDTO[]>([]);
+  const [routingPairs, setRoutingPairs] = useState<RoutingPairDTO[]>([]);
   const [packs, setPacks] = useState<PackRecord[]>([]);
   const [syncStatus, setSyncStatus] = useState<SyncStatusDTO | null>(null);
   const [packMsg, setPackMsg] = useState<string | null>(null);
@@ -193,14 +205,16 @@ function SettingsPage() {
   };
 
   const refreshAll = async () => {
-    const [s, p, pk, st] = await Promise.all([
+    const [s, p, rp, pk, st] = await Promise.all([
       sendRpc({ type: 'GET_SETTINGS' }),
       sendRpc({ type: 'LIST_PROVIDERS' }),
+      sendRpc({ type: 'LIST_ROUTING_PAIRS' }),
       callPackWorker<{ packs: PackRecord[] }>({ type: 'STATUS' }),
       sendRpc({ type: 'SYNC_STATUS' }),
     ]);
     setSettings(s);
     setProviders(p);
+    setRoutingPairs(rp);
     setPacks(pk.packs);
     setSyncStatus(st);
   };
@@ -210,7 +224,11 @@ function SettingsPage() {
   }, []);
 
   const hasActivePackJob = packs.some(
-    (p) => p.status === 'downloading' || p.status === 'parsing' || p.status === 'indexing',
+    (p) =>
+      p.status === 'downloading' ||
+      p.status === 'parsing' ||
+      p.status === 'indexing' ||
+      p.status === 'deleting',
   );
 
   useEffect(() => {
@@ -258,6 +276,52 @@ function SettingsPage() {
   const updateSettings = async (patch: Partial<UserSettings>) => {
     const updated = await sendRpc({ type: 'SAVE_SETTINGS', patch });
     setSettings(updated);
+  };
+
+  const handleReorderRoutingProvider = async (
+    pair: RoutingPairDTO,
+    fromIdx: number,
+    toIdx: number,
+  ) => {
+    if (
+      fromIdx === toIdx ||
+      fromIdx < 0 ||
+      toIdx < 0 ||
+      fromIdx >= pair.providerIds.length ||
+      toIdx >= pair.providerIds.length
+    ) {
+      return;
+    }
+    const nextOrder = [...pair.providerIds];
+    const [moved] = nextOrder.splice(fromIdx, 1);
+    nextOrder.splice(toIdx, 0, moved!);
+
+    const nextOverrides = { ...settings.routingOverrides };
+    if (nextOrder.join(',') === pair.defaultProviderIds.join(',')) {
+      delete nextOverrides[pair.key];
+    } else {
+      nextOverrides[pair.key] = nextOrder;
+    }
+    await updateSettings({ routingOverrides: nextOverrides });
+    const rp = await sendRpc({ type: 'LIST_ROUTING_PAIRS' });
+    setRoutingPairs(rp);
+  };
+
+  const toggleRoutingCard = (pairKey: string) => {
+    setExpandedRoutingKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(pairKey)) next.delete(pairKey);
+      else next.add(pairKey);
+      return next;
+    });
+  };
+
+  const handleResetRoutingPair = async (pairKey: string) => {
+    const nextOverrides = { ...settings.routingOverrides };
+    delete nextOverrides[pairKey];
+    await updateSettings({ routingOverrides: nextOverrides });
+    const rp = await sendRpc({ type: 'LIST_ROUTING_PAIRS' });
+    setRoutingPairs(rp);
   };
 
   const handleYomitanFile = async (evt: ChangeEvent<HTMLInputElement>) => {
@@ -409,6 +473,39 @@ function SettingsPage() {
                     />
                   </div>
                 </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--gl-border)] pt-3.5">
+                  <div>
+                    <div className="text-xs font-semibold text-[var(--gl-fg)]">
+                      Default Lookup Mode
+                    </div>
+                    <div className="text-[11px] text-[var(--gl-fg-muted)]">
+                      Mode used initially when selecting text or opening the popup; switchable anytime.
+                    </div>
+                  </div>
+                  <div className="inline-flex rounded-xl bg-[var(--gl-surface)] p-1 shadow-2xs">
+                    {DEFAULT_MODE_SEGMENTS.map((seg) => {
+                      const active = settings.defaultMode === seg.value;
+                      return (
+                        <button
+                          key={seg.value}
+                          type="button"
+                          onClick={() => void updateSettings({ defaultMode: seg.value })}
+                          style={
+                            active ? { backgroundImage: 'var(--gl-grad-primary)' } : undefined
+                          }
+                          className={`inline-flex cursor-pointer items-center rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--gl-primary)] ${
+                            active
+                              ? 'text-white shadow-2xs'
+                              : 'text-[var(--gl-fg-secondary)] hover:bg-[var(--gl-surface-hover)] hover:text-[var(--gl-fg)]'
+                          }`}
+                        >
+                          {seg.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             </section>
 
@@ -523,116 +620,252 @@ function SettingsPage() {
         )}
 
         {/* TAB 2: Providers */}
-        {tab === 'providers' && (
-          <div className="space-y-6">
-            <div>
-              <h2 className="m-0 text-lg font-bold text-[var(--gl-fg)]">
-                Translation & Dictionary Providers
-              </h2>
-              <p className="mt-1 mb-0 text-xs text-[var(--gl-fg-muted)]">
-                Enable, test, or configure free built-in translation and offline/online dictionary providers.
-              </p>
-            </div>
+        {tab === 'providers' && (() => {
+          const dictProviders = providers.filter((p) => p.kind === 'dictionary');
+          const transProviders = providers.filter((p) => p.kind === 'translation');
+          const providerById = new Map(providers.map((p) => [p.id, p]));
+          const customOrderCount = routingPairs.filter((r) => r.isCustomized).length;
 
-            {(['translation', 'dictionary'] as const).map((kind) => (
-              <section key={kind} className="space-y-3">
-                <h3 className="m-0 text-[11px] font-bold uppercase tracking-wider text-[var(--gl-fg-muted)]">
-                  {kind === 'translation' ? 'Translation Providers' : 'Dictionary Providers'}
-                </h3>
-                <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
-                  {providers
-                    .filter((p) => p.kind === kind)
-                    .map((p) => (
-                      <div
-                        key={p.id}
-                        className="flex flex-col justify-between rounded-2xl bg-[var(--gl-surface-subtle)] p-4 transition-colors"
-                      >
-                        <div>
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-sm font-bold text-[var(--gl-fg)]">{p.name}</span>
-                                <Badge
-                                  variant={
-                                    p.locality === 'offline'
-                                      ? 'success'
-                                      : p.locality === 'on-device-ai'
-                                        ? 'azure'
-                                        : 'neutral'
-                                  }
-                                >
-                                  {p.locality === 'on-device-ai'
-                                    ? 'On-Device'
-                                    : p.locality === 'offline'
-                                      ? 'Offline'
-                                      : 'Cloud'}
-                                </Badge>
-                              </div>
-                              <p className="mt-1 mb-0 text-xs leading-relaxed text-[var(--gl-fg-muted)]">
-                                {p.description}
-                              </p>
-                            </div>
-                            <GlSwitch
-                              checked={p.enabled}
-                              ariaLabel={`Enable ${p.name}`}
-                              onCheckedChange={async (enabled) => {
-                                const nextDisabled = enabled
-                                  ? settings.disabledProviders.filter((id) => id !== p.id)
-                                  : Array.from(new Set([...settings.disabledProviders, p.id]));
-                                await updateSettings({ disabledProviders: nextDisabled });
-                                await refreshAll();
-                              }}
-                            />
-                          </div>
+          const providerTabs: Array<{ id: ProviderSubTab; label: string; countText?: string }> = [
+            { id: 'dictionary', label: 'Dictionary', countText: String(dictProviders.length) },
+            { id: 'translation', label: 'Translation', countText: String(transProviders.length) },
+            {
+              id: 'routing',
+              label: 'Lookup Order',
+              countText: customOrderCount > 0 ? `${customOrderCount} custom` : undefined,
+            },
+          ];
 
-                          {p.kind === 'dictionary' && p.supportedPairs.length > 0 && (
-                            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                              {p.supportedPairs.map((pair) => (
-                                <Badge
-                                  key={pair}
-                                  variant="azure"
-                                  className="font-mono text-[10px] tracking-normal"
-                                >
-                                  {pair}
-                                </Badge>
-                              ))}
-                            </div>
-                          )}
+          const renderProviderCards = (list: ProviderMetaDTO[]) => (
+            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+              {list.map((p) => (
+                <div
+                  key={p.id}
+                  className="flex flex-col justify-between rounded-2xl bg-[var(--gl-surface-subtle)] p-4 transition-colors"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-bold text-[var(--gl-fg)]">{p.name}</span>
+                          <Badge
+                            variant={
+                              p.locality === 'offline'
+                                ? 'success'
+                                : p.locality === 'on-device-ai'
+                                  ? 'azure'
+                                  : 'neutral'
+                            }
+                          >
+                            {p.locality === 'on-device-ai'
+                              ? 'On-Device'
+                              : p.locality === 'offline'
+                                ? 'Offline'
+                                : 'Cloud'}
+                          </Badge>
                         </div>
-
-                        <ConfigForm
-                          schema={p.configSchema}
-                          initialConfig={settings.providerConfigs[p.id] ?? {}}
-                          configuredSecrets={p.configuredSecrets}
-                          onSave={async (cfg, secrets) => {
-                            const customUrl = String(cfg.baseUrl ?? cfg.endpoint ?? '');
-                            if (customUrl) {
-                              await requestOptionalOriginPermission(customUrl);
-                            }
-                            await updateSettings({
-                              providerConfigs: {
-                                ...settings.providerConfigs,
-                                [p.id]: cfg,
-                              },
-                            });
-                            if (Object.keys(secrets).length > 0) {
-                              await sendRpc({
-                                type: 'SET_PROVIDER_SECRETS',
-                                providerId: p.id,
-                                secrets,
-                              });
-                            }
-                            await refreshAll();
-                          }}
-                          onTest={() => sendRpc({ type: 'CHECK_PROVIDER_HEALTH', providerId: p.id })}
-                        />
+                        <p className="mt-1 mb-0 text-xs leading-relaxed text-[var(--gl-fg-muted)]">
+                          {p.description}
+                        </p>
                       </div>
-                    ))}
+                      <GlSwitch
+                        checked={p.enabled}
+                        ariaLabel={`Enable ${p.name}`}
+                        onCheckedChange={async (enabled) => {
+                          const nextDisabled = enabled
+                            ? settings.disabledProviders.filter((id) => id !== p.id)
+                            : Array.from(new Set([...settings.disabledProviders, p.id]));
+                          await updateSettings({ disabledProviders: nextDisabled });
+                          await refreshAll();
+                        }}
+                      />
+                    </div>
+
+                    {p.kind === 'dictionary' && p.supportedPairs.length > 0 && (
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                        {p.supportedPairs.map((pair) => (
+                          <Badge
+                            key={pair}
+                            variant="azure"
+                            className="font-mono text-[10px] tracking-normal"
+                          >
+                            {pair}
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <ConfigForm
+                    schema={p.configSchema}
+                    initialConfig={settings.providerConfigs[p.id] ?? {}}
+                    configuredSecrets={p.configuredSecrets}
+                    onSave={async (cfg, secrets) => {
+                      const customUrl = String(cfg.baseUrl ?? cfg.endpoint ?? '');
+                      if (customUrl) {
+                        await requestOptionalOriginPermission(customUrl);
+                      }
+                      await updateSettings({
+                        providerConfigs: {
+                          ...settings.providerConfigs,
+                          [p.id]: cfg,
+                        },
+                      });
+                      if (Object.keys(secrets).length > 0) {
+                        await sendRpc({
+                          type: 'SET_PROVIDER_SECRETS',
+                          providerId: p.id,
+                          secrets,
+                        });
+                      }
+                      await refreshAll();
+                    }}
+                    onTest={() => sendRpc({ type: 'CHECK_PROVIDER_HEALTH', providerId: p.id })}
+                  />
                 </div>
-              </section>
-            ))}
-          </div>
-        )}
+              ))}
+            </div>
+          );
+
+          const filteredRouting = routingPairs.filter((rp) => {
+            if (rp.kind !== routingKindFilter) return false;
+            if (routingLangFilter !== 'all') {
+              return rp.sourceBase === routingLangFilter;
+            }
+            return true;
+          });
+
+          return (
+            <div className="space-y-5">
+              <div>
+                <h2 className="m-0 text-lg font-bold text-[var(--gl-fg)]">
+                  Translation & Dictionary Providers
+                </h2>
+                <p className="mt-1 mb-0 text-xs text-[var(--gl-fg-muted)]">
+                  Enable, configure, test, and prioritize offline and online providers per language pair.
+                </p>
+              </div>
+
+              {/* Consistent segmented sub-tab bar */}
+              <div
+                role="tablist"
+                aria-label="Provider sections"
+                className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-[var(--gl-surface-subtle)] p-1"
+              >
+                {providerTabs.map((pt) => {
+                  const active = providerSubTab === pt.id;
+                  return (
+                    <button
+                      key={pt.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setProviderSubTab(pt.id)}
+                      style={active ? { backgroundImage: 'var(--gl-grad-primary)' } : undefined}
+                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--gl-primary)] ${
+                        active
+                          ? 'text-white shadow-2xs'
+                          : 'text-[var(--gl-fg-secondary)] hover:bg-[var(--gl-surface-hover)] hover:text-[var(--gl-fg)]'
+                      }`}
+                    >
+                      <span>{pt.label}</span>
+                      {pt.countText && (
+                        <span
+                          className={`rounded-md px-1.5 py-px font-mono text-[10px] ${
+                            active
+                              ? 'bg-white/20 text-white'
+                              : 'bg-[var(--gl-surface)] text-[var(--gl-fg-muted)]'
+                          }`}
+                        >
+                          {pt.countText}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {providerSubTab === 'dictionary' && renderProviderCards(dictProviders)}
+              {providerSubTab === 'translation' && renderProviderCards(transProviders)}
+
+              {providerSubTab === 'routing' && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="m-0 text-xs text-[var(--gl-fg-muted)]">
+                      Click any language pair to expand, then drag providers to adjust priority order.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="inline-flex rounded-xl bg-[var(--gl-surface-subtle)] p-1">
+                        {(['dictionary', 'translation'] as const).map((k) => {
+                          const active = routingKindFilter === k;
+                          return (
+                            <button
+                              key={k}
+                              type="button"
+                              onClick={() => setRoutingKindFilter(k)}
+                              style={active ? { backgroundImage: 'var(--gl-grad-primary)' } : undefined}
+                              className={`cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-semibold capitalize transition-all ${
+                                active
+                                  ? 'text-white shadow-2xs'
+                                  : 'text-[var(--gl-fg-secondary)] hover:bg-[var(--gl-surface-hover)] hover:text-[var(--gl-fg)]'
+                              }`}
+                            >
+                              {k}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="inline-flex rounded-xl bg-[var(--gl-surface-subtle)] p-1">
+                        {(
+                          [
+                            { id: 'all', label: 'All' },
+                            { id: 'en', label: 'English' },
+                            { id: 'zh', label: 'Chinese' },
+                            { id: 'ja', label: 'Japanese' },
+                          ] as const
+                        ).map((f) => {
+                          const active = routingLangFilter === f.id;
+                          return (
+                            <button
+                              key={f.id}
+                              type="button"
+                              onClick={() => setRoutingLangFilter(f.id)}
+                              style={active ? { backgroundImage: 'var(--gl-grad-primary)' } : undefined}
+                              className={`cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-all ${
+                                active
+                                  ? 'text-white shadow-2xs'
+                                  : 'text-[var(--gl-fg-secondary)] hover:bg-[var(--gl-surface-hover)] hover:text-[var(--gl-fg)]'
+                              }`}
+                            >
+                              {f.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {filteredRouting.map((pair) => (
+                      <RoutingPairCard
+                        key={pair.key}
+                        pair={pair}
+                        providerById={providerById}
+                        expanded={expandedRoutingKeys.has(pair.key)}
+                        onToggleExpand={() => toggleRoutingCard(pair.key)}
+                        onReorder={(p, fromIdx, toIdx) =>
+                          void handleReorderRoutingProvider(p, fromIdx, toIdx)
+                        }
+                        onReset={(key) => void handleResetRoutingPair(key)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* TAB 3: Offline Dictionaries */}
         {tab === 'dictionaries' && (() => {
@@ -649,7 +882,7 @@ function SettingsPage() {
 
           const isSpecActive = (s: OfflinePackSpec) => {
             const st = packMap.get(s.packId)?.status;
-            return st === 'downloading' || st === 'parsing' || st === 'indexing';
+            return st === 'downloading' || st === 'parsing' || st === 'indexing' || st === 'deleting';
           };
           const countReadyFull = (list: OfflinePackSpec[]) =>
             list.filter(
@@ -694,6 +927,7 @@ function SettingsPage() {
               id: 'custom',
               label: 'Custom',
               countText: importedPacks.length > 0 ? String(importedPacks.length) : undefined,
+              activeJob: importedPacks.some((p) => p.status === 'deleting'),
             },
           ];
 
@@ -708,7 +942,7 @@ function SettingsPage() {
             },
             zh: {
               subtitle:
-                'Standardized fields: Simplified & Traditional headwords, tone-colored Pinyin, Zhuyin, POS, glosses, examples.',
+                'Standardized fields: Simplified Chinese headword, tone-colored Pinyin, POS, glosses, examples.',
               specs: zhSpecs,
             },
             ja: {
@@ -833,42 +1067,78 @@ function SettingsPage() {
                     </div>
                   ) : (
                     <div className="divide-y divide-[var(--gl-border)] overflow-hidden rounded-2xl bg-[var(--gl-surface-subtle)]">
-                      {importedPacks.map((yp) => (
-                        <div key={yp.packId} className="flex items-center justify-between p-4 text-xs">
-                          <div>
-                            <div className="font-bold text-[var(--gl-fg)]">{yp.title}</div>
-                            <div className="mt-0.5 text-[var(--gl-fg-muted)]">
-                              {yp.category === 'dictionary'
-                                ? `${yp.sourceLang.toUpperCase()} → ${(yp.targetLang ?? yp.sourceLang).toUpperCase()}`
-                                : `${yp.sourceLang.toUpperCase()} Enrichment`}{' '}
-                              · {yp.entryCount.toLocaleString()} entries · v{yp.version}
+                      {importedPacks.map((yp) => {
+                        const deleting = yp.status === 'deleting';
+                        const delPct = Math.max(0, Math.min(100, yp.deletePct ?? 0));
+                        return (
+                          <div key={yp.packId} className="space-y-2.5 p-4 text-xs">
+                            <div className="flex items-center justify-between gap-3">
+                              <div>
+                                <div className="flex items-center gap-2 font-bold text-[var(--gl-fg)]">
+                                  <span>{yp.title}</span>
+                                  {deleting && (
+                                    <Badge variant="danger">
+                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                      Deleting
+                                    </Badge>
+                                  )}
+                                </div>
+                                <div className="mt-0.5 text-[var(--gl-fg-muted)]">
+                                  {yp.category === 'dictionary'
+                                    ? `${yp.sourceLang.toUpperCase()} → ${(yp.targetLang ?? yp.sourceLang).toUpperCase()}`
+                                    : `${yp.sourceLang.toUpperCase()} Enrichment`}{' '}
+                                  · {yp.entryCount.toLocaleString()} entries · v{yp.version}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-3">
+                                <GlSwitch
+                                  checked={yp.enabled}
+                                  ariaLabel={`Enable ${yp.title}`}
+                                  onCheckedChange={async (enabled) => {
+                                    await callPackWorker({ type: 'TOGGLE', packId: yp.packId, enabled });
+                                    await refreshPacks();
+                                    void sendRpc({ type: 'CACHE_CLEAR' }).catch(() => {});
+                                  }}
+                                />
+                                <Button
+                                  variant="danger"
+                                  size="icon-sm"
+                                  disabled={deleting}
+                                  title="Remove pack"
+                                  onClick={async () => {
+                                    await callPackWorker({ type: 'DELETE', packId: yp.packId });
+                                    await refreshPacks();
+                                    void sendRpc({ type: 'CACHE_CLEAR' }).catch(() => {});
+                                  }}
+                                >
+                                  {deleting ? (
+                                    <Loader2 className="h-4 w-4 animate-spin" />
+                                  ) : (
+                                    <Trash2 className="h-4 w-4" />
+                                  )}
+                                </Button>
+                              </div>
                             </div>
+                            {deleting && (
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between text-[11px] text-[var(--gl-danger)]">
+                                  <span>{yp.deleteDetail ?? 'Removing entries…'}</span>
+                                  <span className="font-mono font-semibold">{delPct}%</span>
+                                </div>
+                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--gl-border)]">
+                                  <div
+                                    className="h-full rounded-full transition-all duration-150"
+                                    style={{
+                                      width: `${Math.max(3, delPct)}%`,
+                                      backgroundColor: 'var(--gl-danger)',
+                                    }}
+                                  />
+                                </div>
+                              </div>
+                            )}
                           </div>
-                          <div className="flex items-center gap-3">
-                            <GlSwitch
-                              checked={yp.enabled}
-                              ariaLabel={`Enable ${yp.title}`}
-                              onCheckedChange={async (enabled) => {
-                                await callPackWorker({ type: 'TOGGLE', packId: yp.packId, enabled });
-                                await refreshPacks();
-                                void sendRpc({ type: 'CACHE_CLEAR' }).catch(() => {});
-                              }}
-                            />
-                            <Button
-                              variant="danger"
-                              size="icon-sm"
-                              title="Remove pack"
-                              onClick={async () => {
-                                await callPackWorker({ type: 'DELETE', packId: yp.packId });
-                                await refreshPacks();
-                                void sendRpc({ type: 'CACHE_CLEAR' }).catch(() => {});
-                              }}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </section>

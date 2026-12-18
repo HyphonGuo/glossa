@@ -130,28 +130,26 @@ describe('Offline Dictionary Catalog & Standardized Parsers (All 9 Pairs + 3 Enr
     expect(algo?.senses[0]?.glosses).toEqual(['アルゴリズム']);
   });
 
-  it('4. parses CC-CEDICT raw text into standardized ZhDictRecord[]', () => {
+  it('4. parses CC-CEDICT raw text into standardized Simplified ZhDictRecord[]', () => {
     const records = parseCedictText(
       '# comment line\n電腦 电脑 [dian4 nao3] /computer/CL:臺|台[tai2]/\n',
     );
     expect(records).toHaveLength(1);
     expect(records[0]).toMatchObject({
       packId: 'zh-en',
-      simplified: '电脑',
-      traditional: '電腦',
+      headword: '电脑',
       pinyin: 'dian4 nao3',
     });
     expect(records[0]?.senses[0]?.glosses[0]).toBe('computer');
   });
 
-  it('5. parses Moedict Revised JSON into standardized ZhDictRecord[] skipping PUA placeholders & cleaning tokens', () => {
+  it('5. parses Moedict Revised JSON into standardized Simplified ZhDictRecord[] skipping PUA placeholders & cleaning tokens', () => {
     const records = parseMoedictRevisedEntries([
       { title: '{[8ff0]}', heteronyms: [{ definitions: [{ def: 'placeholder' }] }] },
       {
         title: '漫長',
         heteronyms: [
           {
-            bopomofo: 'ㄇㄢˋ ㄔㄤˊ',
             pinyin: 'màn cháng',
             definitions: [
               {
@@ -170,17 +168,16 @@ describe('Offline Dictionary Catalog & Standardized Parsers (All 9 Pairs + 3 Enr
     expect(records).toHaveLength(1);
     expect(records[0]).toMatchObject({
       packId: 'zh-zh',
-      simplified: '漫长',
-      traditional: '漫長',
+      headword: '漫长',
       pinyin: 'màn cháng',
-      zhuyin: 'ㄇㄢˋ ㄔㄤˊ',
     });
-    expect(records[0]?.senses[0]?.glosses[0]).toBe('長遠而無止境的。');
-    expect(records[0]?.senses[0]?.synonyms).toEqual(['悠長', '久遠']);
-    expect(records[0]?.senses[0]?.antonyms).toEqual(['短暫']);
+    expect(records[0]?.senses[0]?.pos).toBe('形容词');
+    expect(records[0]?.senses[0]?.glosses[0]).toBe('长远而无止境的。');
+    expect(records[0]?.senses[0]?.synonyms).toEqual(['悠长', '久远']);
+    expect(records[0]?.senses[0]?.antonyms).toEqual(['短暂']);
   });
 
-  it('6. parses Kaikki ZH->JA and JMdict/Kaikki JA->EN/ZH/JA zips safely stripping HTML & backlinks and deduplicating S/T senses', () => {
+  it('6. parses Kaikki ZH->JA and JMdict/Kaikki JA->EN/ZH/JA zips safely stripping HTML & backlinks and deduplicating senses', () => {
     const zhJaZip = zipSync({
       'term_bank_1.json': strToU8(
         JSON.stringify([
@@ -191,8 +188,7 @@ describe('Offline Dictionary Catalog & Standardized Parsers (All 9 Pairs + 3 Enr
     });
     const zhJa = parseYomitanZipToZh(zhJaZip, 'zh-ja', 'ja');
     expect(zhJa).toHaveLength(1);
-    expect(zhJa[0]?.simplified).toBe('学习');
-    expect(zhJa[0]?.traditional).toBe('學習');
+    expect(zhJa[0]?.headword).toBe('学习');
     expect(zhJa[0]?.senses).toHaveLength(1);
     expect(zhJa[0]?.senses[0]?.glosses).toEqual(['学ぶ']);
 
@@ -230,6 +226,67 @@ describe('Offline Dictionary Catalog & Standardized Parsers (All 9 Pairs + 3 Enr
     });
     expect(jaEn[0]?.senses[0]?.glosses).toEqual(['to eat']);
     expect(jaEn[0]?.senses[0]?.examples?.[0]?.source).toBe('リンゴを食べる。');
+
+    // Kaikki JA->ZH nested details-entry-examples + readingIndex enrichment
+    const jaZhZip = zipSync({
+      'term_bank_1.json': strToU8(
+        JSON.stringify([
+          [
+            '日本語',
+            '',
+            '',
+            'n',
+            0,
+            [
+              {
+                type: 'structured-content',
+                content: [
+                  {
+                    tag: 'ol',
+                    data: { content: 'glosses' },
+                    content: [
+                      {
+                        tag: 'li',
+                        content: [
+                          {
+                            tag: 'div',
+                            content: [
+                              '日語',
+                              {
+                                tag: 'details',
+                                data: { content: 'details-entry-examples' },
+                                content: [
+                                  { tag: 'summary', data: { content: 'summary-entry' }, content: '1 例' },
+                                  {
+                                    tag: 'div',
+                                    data: { content: 'example-sentence' },
+                                    content: [
+                                      { tag: 'div', data: { content: 'example-sentence-a' }, content: '日本語を話す。' },
+                                      { tag: 'div', data: { content: 'example-sentence-b' }, content: '說日語。' },
+                                    ],
+                                  },
+                                ],
+                              },
+                            ],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          ],
+        ]),
+      ),
+    });
+    const jaZh = parseYomitanZipToJa(jaZhZip, 'ja-zh', 'zh', new Map([['日本語', 'にほんご']]));
+    expect(jaZh).toHaveLength(1);
+    expect(jaZh[0]?.reading).toBe('にほんご');
+    expect(jaZh[0]?.senses[0]?.glosses).toEqual(['日语']);
+    expect(jaZh[0]?.senses[0]?.examples).toEqual([
+      { source: '日本語を話す。', translation: '说日语。' },
+    ]);
   });
 
   it('7. parses Kanjium Pitch Accents, KANJIDIC2, and Kaikki English IPA into packId-scoped provider-agnostic enrichment records', () => {

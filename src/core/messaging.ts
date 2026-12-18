@@ -10,8 +10,11 @@ import type {
   ConfigFieldSchema,
   ProviderHealth,
 } from './provider-types';
+import type { RoutingPairDTO } from './registry';
 import type { UserSettings } from './settings';
 import type { OfflinePackId, PackRecord } from '../storage/db';
+
+export type { RoutingPairDTO };
 
 export const LOOKUP_PORT_NAME = 'glossa-lookup';
 
@@ -51,6 +54,7 @@ export type RpcRequest =
   | { type: 'SAVE_SETTINGS'; patch: Partial<UserSettings> }
   | { type: 'SET_PROVIDER_SECRETS'; providerId: string; secrets: Record<string, string> }
   | { type: 'LIST_PROVIDERS' }
+  | { type: 'LIST_ROUTING_PAIRS' }
   | { type: 'CHECK_PROVIDER_HEALTH'; providerId: string }
   | { type: 'VOCAB_LIST'; filter?: { query?: string; lang?: ConcreteLang; tag?: string } }
   | { type: 'VOCAB_UPSERT'; item: Partial<VocabularyItem> & { term: string; sourceLang: ConcreteLang; targetLang: ConcreteLang; savedSenses: VocabularyItem['savedSenses'] } }
@@ -82,6 +86,7 @@ export type RpcResponseMap = {
   SAVE_SETTINGS: UserSettings;
   SET_PROVIDER_SECRETS: { ok: true };
   LIST_PROVIDERS: ProviderMetaDTO[];
+  LIST_ROUTING_PAIRS: RoutingPairDTO[];
   CHECK_PROVIDER_HEALTH: ProviderHealth;
   VOCAB_LIST: VocabularyItem[];
   VOCAB_UPSERT: VocabularyItem;

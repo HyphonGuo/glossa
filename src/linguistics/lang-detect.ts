@@ -1,6 +1,5 @@
 import type { ConcreteLang } from '../core/models';
 import { analyzeScript } from './classifier';
-import { detectChineseScriptVariant } from './zh-normalizer';
 
 /**
  * Curated high-signal character sets that distinguish Japanese Shinjitai vs Simplified Hanzi.
@@ -198,17 +197,7 @@ export function normalizeBcp47ToConcrete(code?: string): ConcreteLang | null {
   const lower = code.trim().toLowerCase();
   if (lower.startsWith('en')) return 'en';
   if (lower.startsWith('ja') || lower.startsWith('jp')) return 'ja';
-  if (lower.startsWith('zh')) {
-    if (
-      lower.includes('hant') ||
-      lower.includes('tw') ||
-      lower.includes('hk') ||
-      lower.includes('mo')
-    ) {
-      return 'zh-Hant';
-    }
-    return 'zh-Hans';
-  }
+  if (lower.startsWith('zh')) return 'zh-Hans';
   return null;
 }
 
@@ -242,9 +231,9 @@ export function detectLanguage(input: LangDetectionInput): LangDetectionResult {
     if (tabLangHint === 'ja') {
       jaScore += 0.6;
       signals.push('tab_hint:ja');
-    } else if (tabLangHint === 'zh-Hans' || tabLangHint === 'zh-Hant') {
+    } else if (tabLangHint === 'zh-Hans') {
       zhScore += 0.6;
-      signals.push(`tab_hint:${tabLangHint}`);
+      signals.push('tab_hint:zh-Hans');
     }
 
     // Signal 2: Surrounding sentence Kana presence (strongest deterministic clue)
@@ -282,7 +271,7 @@ export function detectLanguage(input: LangDetectionInput): LangDetectionResult {
       if (detectorNorm === 'ja') {
         jaScore += 0.5 * detConf;
         signals.push(`builtin_detector:ja(${detConf.toFixed(2)})`);
-      } else if (detectorNorm === 'zh-Hans' || detectorNorm === 'zh-Hant') {
+      } else if (detectorNorm === 'zh-Hans') {
         zhScore += 0.5 * detConf;
         signals.push(`builtin_detector:zh(${detConf.toFixed(2)})`);
       }
@@ -293,9 +282,9 @@ export function detectLanguage(input: LangDetectionInput): LangDetectionResult {
     if (pageNorm === 'ja') {
       jaScore += 0.35;
       signals.push('html_lang:ja');
-    } else if (pageNorm === 'zh-Hans' || pageNorm === 'zh-Hant') {
+    } else if (pageNorm === 'zh-Hans') {
       zhScore += 0.35;
-      signals.push(`html_lang:${pageNorm}`);
+      signals.push('html_lang:zh-Hans');
     }
 
     // Signal 7: Tie-breaker
@@ -318,17 +307,8 @@ export function detectLanguage(input: LangDetectionInput): LangDetectionResult {
       };
     }
 
-    // Determine zh-Hans vs zh-Hant
-    const variant = detectChineseScriptVariant(combinedContext);
-    const zhLang: ConcreteLang =
-      variant !== 'neutral'
-        ? variant
-        : pageNorm === 'zh-Hant'
-          ? 'zh-Hant'
-          : 'zh-Hans';
-
     return {
-      lang: zhLang,
+      lang: 'zh-Hans',
       confidence: Math.min(0.99, Math.max(0.5, zhScore / total)),
       isAmbiguousKanji: profile.isKanjiOnly,
       signals,

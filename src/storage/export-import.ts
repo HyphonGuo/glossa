@@ -116,7 +116,7 @@ export function exportVocabularyAnkiTsv(items: VocabularyItem[]): {
   };
 }
 
-const VALID_LANGS = new Set<ConcreteLang>(['en', 'zh-Hans', 'zh-Hant', 'ja']);
+const VALID_LANGS = new Set<ConcreteLang>(['en', 'zh-Hans', 'ja']);
 
 export function parseVocabularyImportJson(rawContent: string): {
   validItems: Array<

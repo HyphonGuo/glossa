@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import {
   type ConcreteLang,
   type LookupMode,
@@ -7,7 +7,6 @@ import {
 } from '../../../src/core/models';
 import { sendRpc } from '../../../src/core/messaging';
 import type { TonePalette, ThemeMode } from '../../../src/core/settings';
-import { classifySelection } from '../../../src/linguistics/classifier';
 import { LOOKUP_CARD_WIDTH, LookupCard } from '../../../src/ui/components/LookupCard';
 import { PortalContainerContext } from '../../../src/ui/lib/portal-context';
 import { useResolvedDarkMode } from '../../../src/ui/lib/theme';
@@ -29,6 +28,7 @@ export interface PopoverTriggerState {
 interface PopoverAppProps {
   state: PopoverTriggerState;
   defaultTargetLang: ConcreteLang;
+  defaultMode: LookupMode;
   theme: ThemeMode;
   tonePalette: TonePalette;
   slowSpeechRate: number;
@@ -69,6 +69,7 @@ function computeInitialPosition(rect: PopoverTriggerState['anchorRect']): { x: n
 export function PopoverApp({
   state,
   defaultTargetLang,
+  defaultMode,
   theme,
   tonePalette,
   slowSpeechRate,
@@ -97,12 +98,8 @@ export function PopoverApp({
   const detectingSourceLang = state.loading && !state.tempSourceLang && !resp;
   const hasTempLangOverride = Boolean(state.tempSourceLang || state.tempTargetLang);
 
-  // Heuristically choose initial mode on hover before background response arrives; always respect user mode overrides
-  const heuristicMode = useMemo<LookupMode>(
-    () => classifySelection(state.text).initialMode,
-    [state.text],
-  );
-  const activeMode: LookupMode = state.tempMode ?? resp?.mode ?? heuristicMode;
+  // Use user-configured defaultMode (no heuristic mode selection); honor explicit per-hover overrides
+  const activeMode: LookupMode = state.tempMode ?? resp?.mode ?? defaultMode;
 
   const handleToggleSave = async () => {
     if (!canSave || !resp) return;

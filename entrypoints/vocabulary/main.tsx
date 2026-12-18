@@ -23,7 +23,6 @@ const LANG_FILTER_OPTIONS: Array<SelectOption<'all' | ConcreteLang>> = [
   { value: 'all', label: 'All Languages' },
   { value: 'en', label: 'English' },
   { value: 'zh-Hans', label: '简体中文' },
-  { value: 'zh-Hant', label: '繁體中文' },
   { value: 'ja', label: '日本語' },
 ];
 

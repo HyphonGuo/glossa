@@ -11,6 +11,8 @@ import {
 } from '../../src/core/provider-types';
 import { ProviderRegistry } from '../../src/core/registry';
 import { DEFAULT_USER_SETTINGS } from '../../src/core/settings';
+import { JishoProvider } from '../../src/providers/dictionary/jisho';
+import { JotobaProvider } from '../../src/providers/dictionary/jotoba';
 import { StandardizedOfflineDictionaryProvider } from '../../src/providers/dictionary/offline-unified';
 import { LookupCacheRepo } from '../../src/storage/cache-repo';
 import { GlossaDB } from '../../src/storage/db';
@@ -172,16 +174,14 @@ describe('Offline Dictionaries, Yomitan Import, Vocabulary & Export', () => {
       {
         packId: 'zh-en',
         targetLang: 'en',
-        simplified: '电脑',
-        traditional: '電腦',
+        headword: '电脑',
         pinyin: 'dian4 nao3',
         senses: [{ pos: 'entry', glosses: ['computer'] }],
       },
       {
         packId: 'zh-ja',
         targetLang: 'ja',
-        simplified: '电脑',
-        traditional: '電腦',
+        headword: '电脑',
         senses: [{ pos: 'noun', glosses: ['コンピュータ'] }],
       },
     ]);
@@ -247,15 +247,14 @@ describe('Offline Dictionaries, Yomitan Import, Vocabulary & Export', () => {
     expect(enMono[0]!.phonetics.some((p) => p.region === 'us')).toBe(true);
   });
 
-  it('resolves standardized ZH->EN & ZH->JA via S/T headwords with cross-enriched tone Pinyin', async () => {
+  it('resolves standardized ZH->EN & ZH->JA with Simplified headwords and cross-enriched tone Pinyin', async () => {
     const provider = new StandardizedOfflineDictionaryProvider(() => db);
     const entries = await provider.lookup(
-      { word: '電腦', sourceLang: 'zh-Hant', targetLang: 'en', mode: 'bilingual' },
+      { word: '电脑', sourceLang: 'zh-Hans', targetLang: 'en', mode: 'bilingual' },
       { config: {}, secrets: {}, signal: new AbortController().signal },
     );
     expect(entries).toHaveLength(1);
-    expect(entries[0]!.headword).toBe('電腦');
-    expect(entries[0]!.variants).toEqual(['电脑']);
+    expect(entries[0]!.headword).toBe('电脑');
     expect(entries[0]!.phonetics[0]?.pinyinSyllables?.map((s) => s.tone)).toEqual([4, 3]);
     expect(entries[0]!.senses[0]?.glosses).toContain('computer');
 
@@ -296,6 +295,52 @@ describe('Offline Dictionaries, Yomitan Import, Vocabulary & Export', () => {
     expect(singleKanji).toHaveLength(1);
     expect(singleKanji[0]!.headword).toBe('食');
     expect(singleKanji[0]!.senses[0]?.glosses).toContain('eat');
+
+    // Cross-table Kana -> Kanji bridge: kana query "にほんご" resolves "日本語" in a JA->ZH pack
+    // even when that JA->ZH pack stored an empty reading, via ja_pitch_accents reading index.
+    await db.dictionary_packs.put({
+      packId: 'ja-zh',
+      title: 'Kaikki Wiktionary (JA→ZH)',
+      origin: 'catalog',
+      category: 'dictionary',
+      sourceLang: 'ja',
+      targetLang: 'zh',
+      version: '2026-01-01',
+      tier: 'full',
+      enabled: true,
+      priority: 107,
+      status: 'ready',
+      entryCount: 1,
+      installedAt: Date.now(),
+    });
+    await db.dict_ja.add({
+      packId: 'ja-zh',
+      targetLang: 'zh',
+      expression: '日本語',
+      reading: '',
+      senses: [{ pos: 'noun', glosses: ['日语'] }],
+    });
+    await db.ja_pitch_accents.add({
+      packId: 'meta-ja-pitch',
+      expression: '日本語',
+      reading: 'にほんご',
+      positions: [0],
+    });
+
+    const jaZhByKana = await provider.lookup(
+      { word: 'にほんご', sourceLang: 'ja', targetLang: 'zh-Hans', mode: 'bilingual' },
+      { config: {}, secrets: {}, signal: new AbortController().signal },
+    );
+    expect(jaZhByKana).toHaveLength(1);
+    expect(jaZhByKana[0]!.headword).toBe('日本語');
+    expect(jaZhByKana[0]!.reading).toBe('にほんご');
+    expect(jaZhByKana[0]!.senses[0]?.glosses).toEqual(['日语']);
+
+    // English-only JA providers (Jotoba & Jisho) must NOT claim JA->ZH support
+    expect(new JotobaProvider().supportsPair('ja', 'zh-Hans')).toBe(false);
+    expect(new JishoProvider().supportsPair('ja', 'zh-Hans')).toBe(false);
+    expect(new JotobaProvider().supportsPair('ja', 'en')).toBe(true);
+    expect(new JishoProvider().supportsPair('ja', 'en')).toBe(true);
   });
 
   it('normalizes an imported Yomitan .zip archive directly into provider-agnostic tables and queries/deletes cleanly', async () => {
@@ -345,8 +390,15 @@ describe('Offline Dictionaries, Yomitan Import, Vocabulary & Export', () => {
     expect(entries[0]!.phonetics[0]?.pitchAccents?.[0]?.pattern).toBe(2);
     expect(entries[0]!.badges.some((b) => b.label.includes('412'))).toBe(true);
 
-    // Deleting the imported pack clears only its own records and leaves other packs intact
-    await packManager.deletePack(pack.packId);
+    // Deleting the imported pack emits live 'deleting' progress and clears only its own records
+    const deleteEvents: Array<{ status: string; deletePct?: number }> = [];
+    const trackedPackManager = new DictionaryPackManager(
+      () => db,
+      (rec) => deleteEvents.push({ status: rec.status, deletePct: rec.deletePct }),
+    );
+    await trackedPackManager.deletePack(pack.packId);
+    expect(deleteEvents.some((e) => e.status === 'deleting')).toBe(true);
+    expect(deleteEvents.some((e) => (e.deletePct ?? 0) > 0)).toBe(true);
     const remainingPitch = await db.ja_pitch_accents.where('packId').equals('meta-ja-pitch').count();
     expect(remainingPitch).toBe(1);
     const deletedFreq = await db.word_frequencies.where('packId').equals(pack.packId).count();
@@ -531,19 +583,36 @@ describe('LookupOrchestrator Routing, Monolingual Mode, Temporary Language Switc
     expect(tempOverrideRes.dictionaryEntries[0]?.mode).toBe('monolingual');
     expect(tempOverrideRes.dictionaryEntries[0]?.senses[0]?.glosses[0]).toContain('sensibly');
 
-    // 3. Temporary source/target swap (zh-Hans -> ja) works cleanly without affecting default
+    // 3. Temporary source/target swap with explicit translation mode works cleanly without affecting default
     const tempSwapRes = await orchestrator.execute(
       {
         requestId: 'r1c',
         text: 'We need a pragmatic solution.',
         sourceLangOverride: 'en',
         targetLangOverride: 'ja',
+        modeOverride: 'translation',
       },
       new AbortController().signal,
     );
     expect(tempSwapRes.sourceLang).toBe('en');
     expect(tempSwapRes.targetLang).toBe('ja');
     expect(tempSwapRes.translation?.translatedText).toContain('[en->ja]');
+
+    // 3b. No heuristic mode selection: respects user-configured defaultMode strictly
+    const transDefaultOrch = new LookupOrchestrator({
+      registry,
+      circuitBreaker,
+      cache,
+      vocabulary: vocabRepo,
+      getSettings: async () => ({ ...DEFAULT_USER_SETTINGS, defaultMode: 'translation' }),
+      getSecrets: async () => ({}),
+    });
+    const singleWordTransDefault = await transDefaultOrch.execute(
+      { requestId: 'r1d', text: 'pragmatic' },
+      new AbortController().signal,
+    );
+    expect(singleWordTransDefault.mode).toBe('translation');
+    expect(singleWordTransDefault.translation?.translatedText).toContain('[en->zh-Hans]');
 
     // 4. Same-language Chinese defaults heuristically to monolingual dictionary mode; explicit switch to translation is honored cleanly
     const monoRes = await orchestrator.execute(
@@ -572,19 +641,6 @@ describe('LookupOrchestrator Routing, Monolingual Mode, Temporary Language Switc
     expect(sameLangTrans.mode).toBe('translation');
     expect(sameLangTrans.error?.code).toBe('SAME_LANGUAGE');
 
-    const stConvert = await orchestrator.execute(
-      {
-        requestId: 'r2c',
-        text: '电脑翻译',
-        sourceLangOverride: 'zh-Hans',
-        targetLangOverride: 'zh-Hant',
-        modeOverride: 'translation',
-      },
-      new AbortController().signal,
-    );
-    expect(stConvert.mode).toBe('translation');
-    expect(stConvert.translation?.translatedText).toBe('電腦翻譯');
-
     // 5. Unknown single word stays in dictionary mode (NO auto-fallback to translation)
     const notFoundRes = await orchestrator.execute(
       { requestId: 'r3', text: 'unlistedwordxyz' },
@@ -606,5 +662,26 @@ describe('LookupOrchestrator Routing, Monolingual Mode, Temporary Language Switc
       sourceLanguage: 'en',
       targetLanguage: 'zh',
     });
+
+    // 7. Per-pair Lookup Order (routingOverrides) lists eligible pairs with full language names and honors custom priority order
+    const defaultPairs = registry.listRoutingPairs(DEFAULT_USER_SETTINGS);
+    const zhMonoPair = defaultPairs.find((p) => p.key === 'dictionary:monolingual:zh->zh');
+    expect(zhMonoPair?.pairLabel).toBe('Chinese → Chinese');
+    expect(zhMonoPair?.providerIds).toEqual(['offline-dict', 'moedict']);
+    expect(zhMonoPair?.isCustomized).toBe(false);
+
+    const customSettings = {
+      ...DEFAULT_USER_SETTINGS,
+      routingOverrides: {
+        'dictionary:monolingual:zh->zh': ['moedict', 'offline-dict'],
+      },
+    };
+    const customPairs = registry.listRoutingPairs(customSettings);
+    const customZhMono = customPairs.find((p) => p.key === 'dictionary:monolingual:zh->zh');
+    expect(customZhMono?.providerIds).toEqual(['moedict', 'offline-dict']);
+    expect(customZhMono?.isCustomized).toBe(true);
+    expect(
+      registry.resolveDictionaryChain('zh-Hans', 'zh-Hans', 'monolingual', customSettings, {}).map((p) => p.id),
+    ).toEqual(['moedict', 'offline-dict']);
   });
 });

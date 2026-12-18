@@ -1,11 +1,11 @@
-export type LangCode = 'en' | 'zh-Hans' | 'zh-Hant' | 'ja' | 'auto';
+export type LangCode = 'en' | 'zh-Hans' | 'ja' | 'auto';
 export type ConcreteLang = Exclude<LangCode, 'auto'>;
 export type BaseLang = 'en' | 'zh' | 'ja';
 export type LookupMode = 'dictionary' | 'translation';
 export type SourceLocality = 'offline' | 'on-device-ai' | 'cloud';
 
 export function toBaseLang(lang: ConcreteLang): BaseLang {
-  if (lang === 'zh-Hans' || lang === 'zh-Hant') return 'zh';
+  if (lang === 'zh-Hans') return 'zh';
   return lang;
 }
 
@@ -15,7 +15,6 @@ export function isSameBaseLang(a: ConcreteLang, b: ConcreteLang): boolean {
 
 export function mapToBuiltInLangCode(lang: ConcreteLang): string {
   if (lang === 'zh-Hans') return 'zh';
-  if (lang === 'zh-Hant') return 'zh-Hant';
   return lang;
 }
 
@@ -41,9 +40,9 @@ export interface FuriganaSegment {
 }
 
 export interface Phonetic {
-  system: 'ipa' | 'pinyin' | 'zhuyin' | 'kana' | 'romaji';
+  system: 'ipa' | 'pinyin' | 'kana' | 'romaji';
   text: string;
-  region?: 'us' | 'uk' | 'cn' | 'tw' | 'jp';
+  region?: 'us' | 'uk' | 'cn' | 'jp';
   audioUrl?: string;
   pinyinSyllables?: PinyinSyllable[];
   pitchAccents?: PitchAccent[];

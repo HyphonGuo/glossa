@@ -10,6 +10,7 @@ import {
 } from './db';
 import { getOfflinePackSpec, OFFLINE_PACK_CATALOG } from './offline-catalog';
 import {
+  buildJaReadingIndexFromPitchZip,
   cedictRecordToStandardized,
   ecdictRecordToStandardized,
   extractYomitanGlossText,
@@ -32,6 +33,7 @@ import {
 export { extractYomitanGlossText };
 
 const CHUNK_SIZE = 3500;
+const DELETE_CHUNK_SIZE = 10_000;
 
 export const BUNDLED_STARTER_PACKS = [
   {
@@ -122,6 +124,7 @@ function concatChunks(chunks: Uint8Array[], byteLength: number): Uint8Array {
 export class DictionaryPackManager {
   private hydrating = false;
   private activeDownloads = new Map<string, AbortController>();
+  private activeDeletions = new Set<string>();
 
   constructor(
     private readonly dbProvider: () => GlossaDB = getDb,
@@ -134,11 +137,22 @@ export class DictionaryPackManager {
 
     const normalizedPacks = packs.map((p) => {
       if (
-        (p.status === 'downloading' || p.status === 'parsing' || p.status === 'indexing') &&
+        (p.status === 'downloading' ||
+          p.status === 'parsing' ||
+          p.status === 'indexing' ||
+          p.status === 'deleting') &&
         !this.activeDownloads.has(p.packId) &&
+        !this.activeDeletions.has(p.packId) &&
         !this.hydrating
       ) {
-        return { ...p, status: 'error' as const, errorMessage: 'Download interrupted — retry.' };
+        return {
+          ...p,
+          status: 'error' as const,
+          errorMessage:
+            p.status === 'deleting'
+              ? 'Deletion interrupted — retry.'
+              : 'Download interrupted — retry.',
+        };
       }
       return p;
     });
@@ -171,6 +185,8 @@ export class DictionaryPackManager {
       downloadDetail: 'downloadDetail' in patch ? patch.downloadDetail : prev?.downloadDetail,
       indexPct: 'indexPct' in patch ? patch.indexPct : prev?.indexPct,
       indexDetail: 'indexDetail' in patch ? patch.indexDetail : prev?.indexDetail,
+      deletePct: 'deletePct' in patch ? patch.deletePct : prev?.deletePct,
+      deleteDetail: 'deleteDetail' in patch ? patch.deleteDetail : prev?.deleteDetail,
       entryCount: patch.entryCount ?? prev?.entryCount ?? 0,
       byteSize: patch.byteSize ?? prev?.byteSize,
       attribution:
@@ -279,15 +295,32 @@ export class DictionaryPackManager {
 
   /**
    * Uniformly deletes any catalog dictionary, enrichment pack, or user-imported archive
-   * across all provider-agnostic IndexedDB tables.
+   * across all provider-agnostic IndexedDB tables in chunks with live 0–100% progress.
    */
   async deletePack(packId: string): Promise<void> {
     this.cancelDownload(packId);
+    if (this.activeDeletions.has(packId)) return;
+    this.activeDeletions.add(packId);
+
     const db = this.dbProvider();
-    await db.transaction(
-      'rw',
-      [
-        db.dictionary_packs,
+    try {
+      const existing = await db.dictionary_packs.get(packId);
+      const emitDeleteProgress = async (pct: number, detail: string) => {
+        if (!existing) return;
+        const updated: PackRecord = {
+          ...existing,
+          status: 'deleting',
+          deletePct: pct,
+          deleteDetail: detail,
+          errorMessage: undefined,
+        };
+        await db.dictionary_packs.put(updated);
+        this.onProgress?.(updated);
+      };
+
+      await emitDeleteProgress(0, 'Preparing removal…');
+
+      const tables = [
         db.dict_en,
         db.dict_zh,
         db.dict_ja,
@@ -295,20 +328,42 @@ export class DictionaryPackManager {
         db.ja_pitch_accents,
         db.ja_kanji,
         db.word_frequencies,
-      ],
-      async () => {
-        await Promise.all([
-          db.dict_en.where('packId').equals(packId).delete(),
-          db.dict_zh.where('packId').equals(packId).delete(),
-          db.dict_ja.where('packId').equals(packId).delete(),
-          db.en_phonetics.where('packId').equals(packId).delete(),
-          db.ja_pitch_accents.where('packId').equals(packId).delete(),
-          db.ja_kanji.where('packId').equals(packId).delete(),
-          db.word_frequencies.where('packId').equals(packId).delete(),
-          db.dictionary_packs.delete(packId),
-        ]);
-      },
-    );
+      ];
+
+      const counts = await Promise.all(
+        tables.map((t) => t.where('packId').equals(packId).count()),
+      );
+      const totalRows = counts.reduce((sum, n) => sum + n, 0);
+
+      if (totalRows > 0) {
+        let removed = 0;
+        await emitDeleteProgress(1, `Removing 0 / ${totalRows.toLocaleString()} entries…`);
+
+        for (let i = 0; i < tables.length; i++) {
+          if (counts[i]! === 0) continue;
+          const table = tables[i]!;
+          while (true) {
+            const keys = await table
+              .where('packId')
+              .equals(packId)
+              .limit(DELETE_CHUNK_SIZE)
+              .primaryKeys();
+            if (keys.length === 0) break;
+            await table.bulkDelete(keys as number[]);
+            removed += keys.length;
+            const pct = Math.min(99, Math.round((removed / totalRows) * 100));
+            await emitDeleteProgress(
+              pct,
+              `Removing ${Math.min(removed, totalRows).toLocaleString()} / ${totalRows.toLocaleString()} entries…`,
+            );
+          }
+        }
+      }
+
+      await db.dictionary_packs.delete(packId);
+    } finally {
+      this.activeDeletions.delete(packId);
+    }
   }
 
   async setPackEnabled(packId: string, enabled: boolean): Promise<void> {
@@ -428,6 +483,39 @@ export class DictionaryPackManager {
           concatChunks(dl.chunks, dl.byteLength),
           packId,
           targetLang,
+        );
+        await db.dict_ja.where('packId').equals(packId).delete();
+        entryCount = await this.bulkAddChunked(packId, records, (batch) => db.dict_ja.bulkAdd(batch));
+      } else if (spec.format === 'yomitan-ja-with-readings') {
+        const targetLang = spec.targetBase as 'en' | 'zh' | 'ja';
+        const dictDl = await this.downloadChunksWithStatus(
+          packId,
+          spec.downloadUrls[0]!,
+          controller.signal,
+          undefined,
+          0,
+          87,
+          'Part 1/2 (Dictionary)',
+        );
+        const readingDl = await this.downloadChunksWithStatus(
+          packId,
+          spec.downloadUrls[1]!,
+          controller.signal,
+          undefined,
+          87,
+          100,
+          'Part 2/2 (Kana Readings)',
+        );
+        totalBytes = dictDl.byteLength + readingDl.byteLength;
+        await this.markDownloadComplete(packId, totalBytes, `Normalizing ${spec.title} + Kana readings…`);
+        const readingIndex = buildJaReadingIndexFromPitchZip(
+          concatChunks(readingDl.chunks, readingDl.byteLength),
+        );
+        const records: JaDictRecord[] = parseYomitanZipToJa(
+          concatChunks(dictDl.chunks, dictDl.byteLength),
+          packId,
+          targetLang,
+          readingIndex,
         );
         await db.dict_ja.where('packId').equals(packId).delete();
         entryCount = await this.bulkAddChunked(packId, records, (batch) => db.dict_ja.bulkAdd(batch));

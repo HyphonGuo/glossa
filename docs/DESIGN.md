@@ -2,7 +2,7 @@
 
 **Status:** Draft v1.2  
 **Target Platforms:** Google Chrome (138+) & Microsoft Edge (148+), Manifest V3  
-**Primary Languages:** Chinese (`zh-Hans` / `zh-Hant`), English (`en`), Japanese (`ja`)  
+**Primary Languages:** Simplified Chinese (`zh-Hans`), English (`en`), Japanese (`ja`)  
 **Tech Stack:** WXT · React 19 · `@base-ui/react` · `lucide-react` · TypeScript (strict) · Tailwind CSS (Azure Blue palette) · Dexie.js · `opencc-js` · `fflate`
 
 ---
@@ -332,7 +332,7 @@ Implements a **Yomitan-compatible rule-based recursive deinflector**:
 ### 6.1 Canonical Domain Models (`src/core/models.ts`)
 
 ```typescript
-export type LangCode = 'en' | 'zh-Hans' | 'zh-Hant' | 'ja' | 'auto';
+export type LangCode = 'en' | 'zh-Hans' | 'ja' | 'auto';
 export type ConcreteLang = Exclude<LangCode, 'auto'>;
 export type BaseLang = 'en' | 'zh' | 'ja';
 export type LookupMode = 'dictionary' | 'translation';
@@ -592,7 +592,7 @@ Both Chrome (138+ desktop) and Edge (148+ desktop) expose standard global `Trans
 | `'downloadable'` / `'downloading'` | **Invoking User-Activated Window** (Popup, Dashboard, or HTTPS Popover button click) | Never calls `create()` silently (avoids `NotAllowedError`). Orchestrator immediately falls back to Tier 2 (**MyMemory**) so the user gets an instant translation, while showing a subtle **"Download free on-device model"** action button. Clicking that button triggers `Translator.create({ ..., monitor })` with real user activation and streams `downloadprogress` (`0–100%`). Once downloaded, the browser shares the model across all contexts (`'available'`). |
 | `'unavailable'` | N/A | Marked unavailable for current session; transparently routes to Tier 2 (**MyMemory**) or user's configured BYOK provider. |
 
-- **Language code mapping:** Glossa `'zh-Hans'` → Built-in AI `'zh'`; `'zh-Hant'` → `'zh-Hant'`; `'en'` → `'en'`; `'ja'` → `'ja'`.
+- **Language code mapping:** Glossa `'zh-Hans'` → Built-in AI `'zh'`; `'en'` → `'en'`; `'ja'` → `'ja'`.
 
 #### Tier 2 (Default Free Fallback): MyMemory
 
@@ -696,7 +696,7 @@ All dictionary and enrichment tables are **100% provider-agnostic**; upstream fo
   vocabulary:       'id, [normalizedTerm+sourceLang], sourceLang, updatedAt, deletedAt, *tags',
   dictionary_packs: 'packId, status, origin, category, [sourceLang+targetLang], priority',
   dict_en:          '++id, [packId+wordLower], packId, wordLower, lemma',
-  dict_zh:          '++id, [packId+simplified], [packId+traditional], packId, simplified, traditional',
+  dict_zh:          '++id, [packId+headword], packId, headword',
   dict_ja:          '++id, [packId+expression], [packId+reading], packId, expression, reading',
   en_phonetics:     '++id, [packId+wordLower], packId, wordLower',
   ja_pitch_accents: '++id, [packId+expression], packId, expression, reading',

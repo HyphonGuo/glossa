@@ -23,7 +23,6 @@ import {
   formatToneMarkedPinyin,
   parsePinyin,
   toSimplifiedChinese,
-  toTraditionalChinese,
 } from '../../linguistics/zh-normalizer';
 import {
   getDb,
@@ -36,6 +35,7 @@ import {
 } from '../../storage/db';
 
 const CJK_CHAR_RE = /[\u4e00-\u9fff\u3400-\u4dbf]/;
+const KANA_ONLY_RE = /^[ぁ-ゟァ-ヿー]+$/;
 
 function toModelSenses(
   prefix: string,
@@ -312,9 +312,7 @@ export class StandardizedOfflineDictionaryProvider implements DictionaryProvider
         ? record.inflectionForms
         : activeSiblings.find((s) => s.inflectionForms?.length)?.inflectionForms;
 
-    const transform =
-      targetBase === 'zh' && req.targetLang === 'zh-Hant' ? toTraditionalChinese : undefined;
-    const senses = toModelSenses(`offline-${record.packId}`, record.senses, transform);
+    const senses = toModelSenses(`offline-${record.packId}`, record.senses);
     if (senses.length === 0) return [];
 
     const isMonolingual = targetBase === 'en';
@@ -340,7 +338,7 @@ export class StandardizedOfflineDictionaryProvider implements DictionaryProvider
   }
 
   // ---------------------------------------------------------------------------
-  // 2. CHINESE (`dict_zh` + `word_frequencies` + cross-pack Pinyin/Zhuyin)
+  // 2. CHINESE (`dict_zh` + `word_frequencies` + cross-pack Pinyin)
   // ---------------------------------------------------------------------------
   private async lookupChinese(
     req: DictionaryRequest,
@@ -357,23 +355,18 @@ export class StandardizedOfflineDictionaryProvider implements DictionaryProvider
         : [{ packId: null }];
 
     const queryInSlot = async (packId: string | null): Promise<ZhDictRecord[]> => {
-      const fetchBy = async (index: 'simplified' | 'traditional', val: string) => {
+      const fetchBy = async (val: string) => {
         if (packId) {
-          return db.dict_zh.where(`[packId+${index}]`).equals([packId, val]).toArray();
+          return db.dict_zh.where('[packId+headword]').equals([packId, val]).toArray();
         }
-        const rows = await db.dict_zh.where(index).equals(val).toArray();
+        const rows = await db.dict_zh.where('headword').equals(val).toArray();
         return rows.filter((r) => r.targetLang === targetBase && !disabledPackIds.has(r.packId));
       };
 
-      let rows = await fetchBy('simplified', query);
-      if (rows.length === 0) rows = await fetchBy('traditional', query);
+      let rows = await fetchBy(query);
       if (rows.length === 0) {
         const simp = toSimplifiedChinese(query);
-        if (simp !== query) rows = await fetchBy('simplified', simp);
-      }
-      if (rows.length === 0) {
-        const trad = toTraditionalChinese(query);
-        if (trad !== query) rows = await fetchBy('traditional', trad);
+        if (simp !== query) rows = await fetchBy(simp);
       }
       return rows;
     };
@@ -392,35 +385,27 @@ export class StandardizedOfflineDictionaryProvider implements DictionaryProvider
 
     if (matches.length === 0) return [];
 
-    // Provider-agnostic cross-pack Pinyin/Zhuyin + frequency enrichment
-    const primarySimp = matches[0]!.simplified;
+    // Provider-agnostic cross-pack Pinyin + frequency enrichment
+    const primaryHeadword = matches[0]!.headword;
     const [siblingRows, freqRows] = await Promise.all([
-      !matches[0]!.pinyin || !matches[0]!.zhuyin
-        ? db.dict_zh.where('simplified').equals(primarySimp).toArray()
+      !matches[0]!.pinyin
+        ? db.dict_zh.where('headword').equals(primaryHeadword).toArray()
         : Promise.resolve([]),
-      db.word_frequencies.where('[lang+term]').equals(['zh', primarySimp]).toArray(),
+      db.word_frequencies.where('[lang+term]').equals(['zh', primaryHeadword]).toArray(),
     ]);
 
     const activeSiblings = siblingRows.filter(
       (r) => r.packId !== matches[0]!.packId && !disabledPackIds.has(r.packId),
     );
     const fallbackPinyin = activeSiblings.find((s) => Boolean(s.pinyin))?.pinyin;
-    const fallbackZhuyin = activeSiblings.find((s) => Boolean(s.zhuyin))?.zhuyin;
     const activeFreqBadges = freqRows
       .filter((r) => !disabledPackIds.has(r.packId))
       .map((r) => r.badge);
 
     const isMonolingual = targetBase === 'zh';
-    const zhTransform =
-      targetBase === 'zh'
-        ? req.targetLang === 'zh-Hans'
-          ? toSimplifiedChinese
-          : toTraditionalChinese
-        : undefined;
 
     return matches.slice(0, 6).map((rec, idx) => {
       const pinyinRaw = rec.pinyin || fallbackPinyin;
-      const zhuyinRaw = rec.zhuyin || fallbackZhuyin;
       const phonetics: Phonetic[] = [];
       let reading: string | undefined;
 
@@ -435,28 +420,16 @@ export class StandardizedOfflineDictionaryProvider implements DictionaryProvider
           pinyinSyllables: syllables,
         });
       }
-      if (zhuyinRaw) {
-        phonetics.push({
-          system: 'zhuyin',
-          text: zhuyinRaw,
-          region: 'tw',
-        });
-      }
-
-      const headword = req.sourceLang === 'zh-Hant' ? rec.traditional : rec.simplified;
-      const counterpart = headword === rec.simplified ? rec.traditional : rec.simplified;
-      const variants = counterpart && counterpart !== headword ? [counterpart] : undefined;
 
       return {
-        headword,
+        headword: rec.headword,
         reading,
-        variants,
-        sourceLang: req.sourceLang,
+        sourceLang: 'zh-Hans',
         targetLang: req.targetLang,
         mode: isMonolingual ? 'monolingual' : 'bilingual',
         phonetics,
         badges: mergeBadges(rec.badges, activeFreqBadges),
-        senses: toModelSenses(`offline-${rec.packId}-${idx}`, rec.senses, zhTransform),
+        senses: toModelSenses(`offline-${rec.packId}-${idx}`, rec.senses),
         providerId: this.id,
         providerLabel: matchedPack?.title ?? 'Offline Chinese Dictionary',
         sourceLocality: 'offline',
@@ -524,6 +497,50 @@ export class StandardizedOfflineDictionaryProvider implements DictionaryProvider
           matchedPack = slot.pack ?? packById.get(rows[0]!.packId);
           matchedInflection = candidate.inflection;
           break outer;
+        }
+      }
+    }
+
+    // Cross-table Kana -> Kanji reading bridge: if a kana query (e.g. "にほんご") missed
+    // packs that lack native kana readings, resolve Kanji headwords ("日本語") via enabled
+    // pitch accent & sibling Japanese reading indexes and re-query the target pack(s).
+    if (matchedRows.length === 0) {
+      const kanaTerms = searchTerms
+        .filter((s) => KANA_ONLY_RE.test(s.term))
+        .slice(0, 4);
+      if (kanaTerms.length > 0) {
+        const kanjiCandidates: Array<{ expr: string; inflection?: InflectionInfo }> = [];
+        const seenExpr = new Set<string>();
+        for (const kt of kanaTerms) {
+          const [pitchHits, siblingDictHits] = await Promise.all([
+            db.ja_pitch_accents.where('reading').equals(kt.term).toArray(),
+            db.dict_ja.where('reading').equals(kt.term).toArray(),
+          ]);
+          for (const ph of pitchHits) {
+            if (!disabledPackIds.has(ph.packId) && ph.expression && !seenExpr.has(ph.expression)) {
+              seenExpr.add(ph.expression);
+              kanjiCandidates.push({ expr: ph.expression, inflection: kt.inflection });
+            }
+          }
+          for (const sh of siblingDictHits) {
+            if (!disabledPackIds.has(sh.packId) && sh.expression && !seenExpr.has(sh.expression)) {
+              seenExpr.add(sh.expression);
+              kanjiCandidates.push({ expr: sh.expression, inflection: kt.inflection });
+            }
+          }
+          if (kanjiCandidates.length >= 8) break;
+        }
+
+        bridge: for (const slot of searchPacks) {
+          for (const kc of kanjiCandidates.slice(0, 8)) {
+            const rows = await findRowsInSlot(slot.packId, kc.expr);
+            if (rows.length > 0) {
+              matchedRows = rows;
+              matchedPack = slot.pack ?? packById.get(rows[0]!.packId);
+              matchedInflection = kc.inflection;
+              break bridge;
+            }
+          }
         }
       }
     }
@@ -596,27 +613,33 @@ export class StandardizedOfflineDictionaryProvider implements DictionaryProvider
     }
 
     const isMonolingual = targetBase === 'ja';
-    const zhTransform =
-      targetBase === 'zh'
-        ? req.targetLang === 'zh-Hant'
-          ? toTraditionalChinese
-          : toSimplifiedChinese
-        : undefined;
 
     const entries: DictionaryEntry[] = [];
 
     for (const groupRows of Array.from(grouped.values()).slice(0, 4)) {
       const first = groupRows[0]!;
-      const reading = first.reading || first.expression;
-
       const kanjiChars = extractUniqueKanji(first.expression);
-      const [pitchRowsPrimary, kanjiRowsRaw, freqRowsRaw] = await Promise.all([
+      const needsReadingEnrich = !first.reading || first.reading === first.expression && kanjiChars.length > 0;
+
+      const [pitchRowsPrimary, kanjiRowsRaw, freqRowsRaw, siblingJaRows] = await Promise.all([
         db.ja_pitch_accents.where('expression').equals(first.expression).toArray(),
         kanjiChars.length > 0
           ? db.ja_kanji.where('literal').anyOf(kanjiChars).toArray()
           : Promise.resolve([]),
         db.word_frequencies.where('[lang+term]').equals(['ja', first.expression]).toArray(),
+        needsReadingEnrich
+          ? db.dict_ja.where('expression').equals(first.expression).toArray()
+          : Promise.resolve([]),
       ]);
+
+      const enrichedReading =
+        (needsReadingEnrich
+          ? pitchRowsPrimary.find((p) => !disabledPackIds.has(p.packId) && p.reading)?.reading ||
+            siblingJaRows.find(
+              (s) => !disabledPackIds.has(s.packId) && s.reading && s.reading !== s.expression,
+            )?.reading
+          : undefined) || '';
+      const reading = (!needsReadingEnrich ? first.reading : enrichedReading) || first.expression;
 
       const pitchRowsRaw =
         pitchRowsPrimary.length > 0 || reading === first.expression
@@ -682,7 +705,7 @@ export class StandardizedOfflineDictionaryProvider implements DictionaryProvider
         phonetics,
         inflection: matchedInflection,
         badges,
-        senses: toModelSenses(`offline-${first.packId}`, allSenses.slice(0, 10), zhTransform),
+        senses: toModelSenses(`offline-${first.packId}`, allSenses.slice(0, 10)),
         kanji: kanjiSummaries.length > 0 ? kanjiSummaries : undefined,
         providerId: this.id,
         providerLabel: matchedPack?.title ?? 'Offline Japanese Dictionary',

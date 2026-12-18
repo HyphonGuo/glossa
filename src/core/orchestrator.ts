@@ -32,11 +32,9 @@ import {
   TRANSLATION_CACHE_TTL_MS,
 } from '../storage/cache-repo';
 import type { VocabularyRepo } from '../storage/vocabulary-repo';
-import { classifySelection } from '../linguistics/classifier';
 import { detectLanguage } from '../linguistics/lang-detect';
 import { deinflectEn } from '../linguistics/deinflect-en';
 import { deinflectJa } from '../linguistics/deinflect-ja';
-import { toSimplifiedChinese, toTraditionalChinese } from '../linguistics/zh-normalizer';
 
 export interface OrchestratorCallbacks {
   onPartial?: (partial: Partial<LookupResponse>) => void;
@@ -163,13 +161,10 @@ export class LookupOrchestrator {
       sourceLang = detected.lang;
     }
 
-    // 2. Single-word vs multi-word classification
-    // Users can always override mode; when omitted (e.g. hover popover), heuristically choose initial mode.
-    const classification = classifySelection(req.text, toBaseLang(sourceLang));
-    const query = classification.normalizedText || req.text.trim();
+    // 2. Mode selection: strictly honor explicit override or user-configured defaultMode (no heuristics)
+    const query = req.text.trim();
     const sameBaseLang = isSameBaseLang(sourceLang, targetLang);
-    const desiredMode: LookupMode =
-      req.modeOverride ?? (sameBaseLang ? 'dictionary' : classification.initialMode);
+    const desiredMode: LookupMode = req.modeOverride ?? settings.defaultMode;
 
     // 3. Pre-compute morphological candidates for EN / JA
     const candidates: InflectionInfo[] =
@@ -251,33 +246,6 @@ export class LookupOrchestrator {
           code: 'SAME_LANGUAGE',
           message: 'Source and target languages are identical. Choose a different target language to translate.',
         },
-        timingMs: Date.now() - startTime,
-      };
-    }
-
-    // Direct local S↔T conversion when translating between Simplified & Traditional Chinese
-    if (sameBaseLang && toBaseLang(sourceLang) === 'zh') {
-      const text = req.text.trim();
-      const converted =
-        targetLang === 'zh-Hant' ? toTraditionalChinese(text) : toSimplifiedChinese(text);
-      return {
-        requestId: req.requestId,
-        query: text,
-        mode: 'translation',
-        sourceLang,
-        targetLang,
-        dictionaryEntries: [],
-        translation: {
-          sourceText: text,
-          translatedText: converted,
-          detectedSourceLang: sourceLang,
-          targetLang,
-          providerId: 'opencc-local',
-          providerLabel: 'OpenCC',
-          sourceLocality: 'on-device-ai',
-          fetchedAt: Date.now(),
-        },
-        savedItem,
         timingMs: Date.now() - startTime,
       };
     }

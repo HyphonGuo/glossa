@@ -248,6 +248,7 @@ export default defineContentScript({
         <PopoverApp
           state={state}
           defaultTargetLang={settings.targetLang}
+          defaultMode={settings.defaultMode}
           theme={settings.theme}
           tonePalette={settings.tonePalette}
           slowSpeechRate={settings.speechRateSlow}

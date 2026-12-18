@@ -10,7 +10,6 @@ import {
 
 function toMyMemoryCode(lang: ConcreteLang): string {
   if (lang === 'zh-Hans') return 'zh-CN';
-  if (lang === 'zh-Hant') return 'zh-TW';
   return lang;
 }
 

@@ -1,4 +1,4 @@
-import type { ConcreteLang } from './models';
+import type { ConcreteLang, LookupMode } from './models';
 
 export type TriggerMode = 'icon' | 'instant' | 'manual';
 export type ThemeMode = 'system' | 'light' | 'dark';
@@ -7,6 +7,7 @@ export type SyncProviderId = 'chrome-sync' | 'github-gist' | 'webdav' | 'disable
 
 export interface UserSettings {
   targetLang: ConcreteLang;
+  defaultMode: LookupMode;
   triggerMode: TriggerMode;
   theme: ThemeMode;
   tonePalette: TonePalette;
@@ -28,6 +29,7 @@ export interface UserSettings {
 
 export const DEFAULT_USER_SETTINGS: UserSettings = {
   targetLang: 'zh-Hans',
+  defaultMode: 'dictionary',
   triggerMode: 'icon',
   theme: 'system',
   tonePalette: 'classic',
@@ -81,9 +83,18 @@ async function storageSet(key: string, value: unknown): Promise<void> {
 export async function getUserSettings(): Promise<UserSettings> {
   const saved = await storageGet<Partial<UserSettings>>(SETTINGS_KEY);
   if (!saved) return structuredClone(DEFAULT_USER_SETTINGS);
+  const rawTarget = saved.targetLang as string | undefined;
+  const targetLang: ConcreteLang =
+    rawTarget === 'en' || rawTarget === 'ja' || rawTarget === 'zh-Hans'
+      ? rawTarget
+      : DEFAULT_USER_SETTINGS.targetLang;
+  const defaultMode: LookupMode =
+    saved.defaultMode === 'translation' ? 'translation' : 'dictionary';
   return {
     ...DEFAULT_USER_SETTINGS,
     ...saved,
+    targetLang,
+    defaultMode,
     sync: {
       ...DEFAULT_USER_SETTINGS.sync,
       ...(saved.sync ?? {}),
@@ -121,7 +132,7 @@ export async function saveUserSettings(patch: Partial<UserSettings>): Promise<Us
       ? { ...current.providerConfigs, ...patch.providerConfigs }
       : current.providerConfigs,
     routingOverrides: patch.routingOverrides
-      ? { ...current.routingOverrides, ...patch.routingOverrides }
+      ? { ...patch.routingOverrides }
       : current.routingOverrides,
   };
   await storageSet(SETTINGS_KEY, next);
