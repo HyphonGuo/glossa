@@ -19,7 +19,7 @@
   - **English:** regular & irregular lemmatization, US/UK IPA phonetics, inflection forms, and native pronunciation audio plus `0.7×` slow TTS playback.
   - **Chinese (Simplified):** 5-tone color-coded Pinyin with Classic, Colorblind-Safe (Okabe–Ito), and Subtle palettes, plus client-side Simplified/Traditional normalization via `opencc-js`.
   - **Japanese:** recursive deinflection, Furigana ruby readings, inline SVG pitch accent graphs, and Kanji breakdown cards (on'yomi, kun'yomi, stroke count, grade, and meanings).
-- **Offline-First Dictionaries Across All 9 Language Pairs** — Ships with bundled starter packs (`ECDICT Core` and `CC-CEDICT`) hydrated locally into IndexedDB. Download full open-source packs for all 9 EN/ZH/JA pairs plus shared enrichment packs (`Kanjium Pitch Accents`, `KANJIDIC2`, `English IPA`) inside a background Web Worker, or import custom **Yomitan `.zip`** dictionaries.
+- **Offline-First Dictionaries Across All 9 Language Pairs** — Download full open-licensed packs directly from upstream into local IndexedDB for all 9 EN/ZH/JA pairs plus shared enrichment packs (`Kanjium Pitch Accents`, `KANJIDIC2`, `English IPA`) inside a background Web Worker, or import custom **Yomitan `.zip`** dictionaries.
 - **Private On-Device Translation & Customizable Routing** — Uses Chrome/Edge **Built-in AI** (`Translator` & `LanguageDetector`) on device with free online failover (`MyMemory`, `DictionaryAPI`, `FreeDictionaryAPI`, `Moedict`, `Jotoba`, `Jisho`, `Wiktionary`). Includes circuit breakers, TTL lookup caching, and per-pair provider priority ordering in Settings.
 - **Toolbar Popup & Per-Site Controls** — Look up words or sentences anytime from the toolbar popup, switch languages on the fly, or pause Glossa on specific domains. Also supports right-click context-menu lookup.
 - **Personal Vocabulary Book & Export** — Save words from any lookup with one click and review them in the master-detail Vocabulary workspace (`vocabulary.html`). Switch definition target languages dynamically without re-saving, filter by language, and import/export in **JSON**, **CSV** (UTF-8 BOM), or **Anki TSV**.
@@ -152,7 +152,6 @@ Then open `chrome://extensions` (or `edge://extensions`), enable **Developer mod
 | `npm run typecheck` | Run strict TypeScript typechecking (`tsc --noEmit`) |
 | `npm test` | Run Vitest unit &amp; integration test suite |
 | `npm run test:visual` | Run Playwright Chromium visual audit against `.output/chrome-mv3` |
-| `npm run build:packs` | Rebuild bundled starter packs in `public/packs/` |
 | `npm run build:icons` | Regenerate PNG extension icons in `public/icon/` |
 
 ### Project Structure
@@ -169,9 +168,8 @@ glossa/
 │   └── settings/           # Full-tab Settings (General, Providers, Offline Packs, Sync)
 ├── public/
 │   ├── icon/               # Extension icons (16, 32, 48, 128)
-│   ├── packs/              # Bundled starter packs (ecdict-core, cedict-full)
-│   └── THIRD_PARTY_NOTICES.txt # Bundled dictionary data licenses & attributions
-├── scripts/                # Icon rasterizer & starter pack builder
+│   └── THIRD_PARTY_NOTICES.txt # Upstream dictionary data licenses & attributions
+├── scripts/                # Icon rasterizer
 ├── src/
 │   ├── core/               # Domain models, orchestrator, registry, circuit breaker, settings
 │   ├── linguistics/        # Classifier, language detection, EN/JA deinflection, Pinyin, pitch, POS
@@ -206,9 +204,9 @@ Glossa operates **local-first with no Glossa backend servers** (see [`PRIVACY.md
 
 ## Data Attributions & Licensing
 
-Glossa's extension source code is separate from the third-party dictionary datasets it bundles or downloads. Full license texts and attributions are shipped inside every packaged build in [`public/THIRD_PARTY_NOTICES.txt`](./public/THIRD_PARTY_NOTICES.txt) and linked directly from **Settings → Offline Dictionaries**.
+Glossa's extension source code is separate from the third-party dictionary datasets it downloads on demand (no third-party dictionary files are bundled inside the extension package). Full license texts and attributions are shipped inside every packaged build in [`public/THIRD_PARTY_NOTICES.txt`](./public/THIRD_PARTY_NOTICES.txt) and linked directly from **Settings → Offline Dictionaries**.
 
-- **Bundled starter packs:** `public/packs/ecdict-core.jsonl.gz` is derived from [ECDICT](https://github.com/skywind3000/ECDICT) ([MIT](https://github.com/skywind3000/ECDICT/blob/master/LICENSE)); `public/packs/cedict-full.jsonl.gz` is derived from [MDBG CC-CEDICT](https://www.mdbg.net/chinese/dictionary?page=cc-cedict) and redistributed as gzipped JSONL under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+- **ECDICT & CC-CEDICT:** Optional on-demand downloads from [ECDICT](https://github.com/skywind3000/ECDICT) ([MIT](https://github.com/skywind3000/ECDICT/blob/master/LICENSE)) and [MDBG CC-CEDICT](https://www.mdbg.net/chinese/dictionary?page=cc-cedict) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)).
 - **JMdict & KANJIDIC2:** These files are the property of the [Electronic Dictionary Research and Development Group (EDRDG)](https://www.edrdg.org/) and are used in conformance with the [EDRDG General Dictionary Licence](https://www.edrdg.org/edrdg/licence.html) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)).
 - **Open English WordNet 2026:** Copyright © Open English WordNet team, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - **Wiktionary / Kaikki & Kanjium:** Licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) (Wiktionary contributors, [Kaikki.org](https://kaikki.org/), and [Kanjium](https://github.com/mifunetoshiro/kanjium) by Uros O.).
@@ -220,6 +218,6 @@ Glossa's extension source code is separate from the third-party dictionary datas
 
 ## License
 
-Glossa's source code is licensed under the [MIT License](./LICENSE). Bundled starter dictionary data and optional user-downloaded dictionary packs remain subject to their respective upstream licenses (see [`public/THIRD_PARTY_NOTICES.txt`](./public/THIRD_PARTY_NOTICES.txt)).
+Glossa's source code is licensed under the [MIT License](./LICENSE). Optional user-downloaded dictionary packs remain subject to their respective upstream licenses (see [`public/THIRD_PARTY_NOTICES.txt`](./public/THIRD_PARTY_NOTICES.txt)).
 
 

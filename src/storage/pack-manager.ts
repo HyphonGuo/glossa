@@ -6,13 +6,10 @@ import {
   type JaDictRecord,
   type OfflinePackId,
   type PackRecord,
-  type ZhDictRecord,
 } from './db';
 import { getOfflinePackSpec, OFFLINE_PACK_CATALOG } from './offline-catalog';
 import {
   buildJaReadingIndexFromPitchZip,
-  cedictRecordToStandardized,
-  ecdictRecordToStandardized,
   extractYomitanGlossText,
   mergeKaikkiEnJaZip,
   parseCedictText,
@@ -26,29 +23,12 @@ import {
   parseYomitanArchiveToStandardized,
   parseYomitanZipToJa,
   parseYomitanZipToZh,
-  type RawCedictStarterRow,
-  type RawEcdictStarterRow,
 } from './offline-parsers';
 
 export { extractYomitanGlossText };
 
 const CHUNK_SIZE = 3500;
 const DELETE_CHUNK_SIZE = 10_000;
-
-export const BUNDLED_STARTER_PACKS = [
-  {
-    packId: 'en-zh' as const,
-    version: '1.0.0-starter',
-    assetPath: 'packs/ecdict-core.jsonl.gz',
-    kind: 'ecdict' as const,
-  },
-  {
-    packId: 'zh-en' as const,
-    version: '1.0.0-starter',
-    assetPath: 'packs/cedict-full.jsonl.gz',
-    kind: 'cedict' as const,
-  },
-];
 
 export async function sha256Hex(bytes: Uint8Array): Promise<string> {
   const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
@@ -122,7 +102,6 @@ function concatChunks(chunks: Uint8Array[], byteLength: number): Uint8Array {
 }
 
 export class DictionaryPackManager {
-  private hydrating = false;
   private activeDownloads = new Map<string, AbortController>();
   private activeDeletions = new Set<string>();
 
@@ -142,8 +121,7 @@ export class DictionaryPackManager {
           p.status === 'indexing' ||
           p.status === 'deleting') &&
         !this.activeDownloads.has(p.packId) &&
-        !this.activeDeletions.has(p.packId) &&
-        !this.hydrating
+        !this.activeDeletions.has(p.packId)
       ) {
         return {
           ...p,
@@ -177,7 +155,6 @@ export class DictionaryPackManager {
       sourceLang: spec?.sourceBase ?? prev?.sourceLang ?? 'en',
       targetLang: spec?.targetBase ?? prev?.targetLang,
       version: patch.version ?? prev?.version ?? '1.0.0',
-      tier: patch.tier ?? prev?.tier,
       enabled: patch.enabled ?? prev?.enabled ?? true,
       priority: patch.priority ?? prev?.priority ?? (catalogIndex >= 0 ? catalogIndex + 100 : 200),
       status: patch.status,
@@ -200,89 +177,6 @@ export class DictionaryPackManager {
     await db.dictionary_packs.put(record);
     this.onProgress?.(record);
     return record;
-  }
-
-  /**
-   * Hydrates the tiny bundled starter seeds for EN->ZH and ZH->EN into standardized
-   * `dict_en` / `dict_zh` tables on first install (never overwrites a downloaded Full pack).
-   */
-  async hydrateBundledCorePacks(): Promise<void> {
-    if (this.hydrating) return;
-    this.hydrating = true;
-    try {
-      const db = this.dbProvider();
-      for (const starter of BUNDLED_STARTER_PACKS) {
-        const existing = await db.dictionary_packs.get(starter.packId);
-        if (existing && existing.status === 'ready') {
-          continue;
-        }
-
-        await this.upsertCatalogPackMeta(starter.packId, {
-          version: starter.version,
-          tier: 'starter',
-          status: 'indexing',
-          downloadPct: 100,
-          downloadDetail: 'Bundled',
-          indexPct: 10,
-          indexDetail: 'Indexing bundled starter pack…',
-          entryCount: 0,
-          errorMessage: undefined,
-        });
-
-        try {
-          const url = chrome.runtime.getURL(starter.assetPath);
-          const res = await fetch(url);
-          if (!res.ok) throw new Error(`Starter fetch failed (${res.status})`);
-          const gzBytes = new Uint8Array(await res.arrayBuffer());
-          const rawText = strFromU8(gunzipSync(gzBytes));
-          const lines = rawText.split('\n').map((l) => l.trim()).filter(Boolean);
-
-          let count = 0;
-          if (starter.kind === 'ecdict') {
-            await db.dict_en.where('packId').equals('en-zh').delete();
-            const batch: EnDictRecord[] = [];
-            for (const line of lines) {
-              const rec = ecdictRecordToStandardized(JSON.parse(line) as RawEcdictStarterRow, 'en-zh');
-              if (rec) batch.push(rec);
-            }
-            if (batch.length > 0) await db.dict_en.bulkAdd(batch);
-            count = batch.length;
-          } else {
-            await db.dict_zh.where('packId').equals('zh-en').delete();
-            const batch: ZhDictRecord[] = [];
-            for (const line of lines) {
-              const rec = cedictRecordToStandardized(JSON.parse(line) as RawCedictStarterRow, 'zh-en');
-              if (rec) batch.push(rec);
-            }
-            if (batch.length > 0) await db.dict_zh.bulkAdd(batch);
-            count = batch.length;
-          }
-
-          await this.upsertCatalogPackMeta(starter.packId, {
-            version: starter.version,
-            tier: 'starter',
-            status: 'ready',
-            downloadPct: 100,
-            downloadDetail: undefined,
-            indexPct: 100,
-            indexDetail: undefined,
-            entryCount: count,
-            byteSize: gzBytes.byteLength,
-            installedAt: Date.now(),
-            errorMessage: undefined,
-          });
-        } catch (err) {
-          await this.upsertCatalogPackMeta(starter.packId, {
-            version: starter.version,
-            tier: 'starter',
-            status: 'error',
-            errorMessage: err instanceof Error ? err.message : String(err),
-          });
-        }
-      }
-    } finally {
-      this.hydrating = false;
-    }
   }
 
   cancelDownload(packId: string): void {
@@ -390,7 +284,6 @@ export class DictionaryPackManager {
 
     await this.upsertCatalogPackMeta(packId, {
       version,
-      tier: 'full',
       status: 'downloading',
       downloadPct: 0,
       downloadDetail: 'Connecting…',
@@ -543,7 +436,6 @@ export class DictionaryPackManager {
 
       return await this.upsertCatalogPackMeta(packId, {
         version,
-        tier: 'full',
         status: 'ready',
         downloadPct: 100,
         downloadDetail: formatMb(totalBytes),
@@ -764,7 +656,6 @@ export class DictionaryPackManager {
       sourceLang: normalized.sourceLang,
       targetLang: normalized.targetLang,
       version: normalized.version,
-      tier: 'full',
       enabled: true,
       // Imported packs sort ahead of catalog packs (priority 0..99) so user overrides take effect first
       priority: existingImported,

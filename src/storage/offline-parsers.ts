@@ -13,8 +13,8 @@ import type {
   ZhDictRecord,
 } from './db';
 
-/** Ingestion-only DTO for bundled ECDICT starter JSONL files. */
-export interface RawEcdictStarterRow {
+/** Ingestion-only DTO for ECDICT CSV rows. */
+interface RawEcdictRow {
   wordLower: string;
   headword: string;
   phonetic?: string;
@@ -23,15 +23,6 @@ export interface RawEcdictStarterRow {
   pos?: string;
   exchange?: string;
   lemma?: string;
-}
-
-/** Ingestion-only DTO for bundled CC-CEDICT starter JSONL files. */
-export interface RawCedictStarterRow {
-  id?: number;
-  simplified: string;
-  traditional: string;
-  pinyin: string;
-  glosses: string[];
 }
 
 const POS_NORM: Record<string, string> = {
@@ -266,7 +257,7 @@ export function extractYomitanGlossesAndExamples(rawList: unknown[]): {
 }
 
 // =============================================================================
-// 1. ECDICT CSV / Starter Record -> Standardized EnDictRecord (EN -> ZH)
+// 1. ECDICT CSV Row -> Standardized EnDictRecord (EN -> ZH)
 // =============================================================================
 
 export function parseCsvLine(line: string): string[] {
@@ -319,8 +310,8 @@ function parseEcdictSenses(rawText?: string): StandardizedSense[] {
   return Array.from(grouped.entries()).map(([pos, glosses]) => ({ pos, glosses }));
 }
 
-export function ecdictRecordToStandardized(
-  rec: RawEcdictStarterRow,
+function ecdictRecordToStandardized(
+  rec: RawEcdictRow,
   packId = 'en-zh',
 ): EnDictRecord | null {
   const headword = rec.headword.trim();
@@ -622,20 +613,6 @@ export function mergeKaikkiEnJaZip(
 // =============================================================================
 // 4. CC-CEDICT -> Standardized ZhDictRecord[] (ZH -> EN)
 // =============================================================================
-
-export function cedictRecordToStandardized(
-  rec: RawCedictStarterRow,
-  packId = 'zh-en',
-): ZhDictRecord | null {
-  if (!rec.simplified || !rec.glosses?.length) return null;
-  return {
-    packId,
-    targetLang: 'en',
-    headword: rec.simplified.trim(),
-    pinyin: rec.pinyin.trim(),
-    senses: [{ pos: 'entry', glosses: rec.glosses.map((g) => stripHtmlToPlainText(g)).filter(Boolean) }],
-  };
-}
 
 export function parseCedictText(rawText: string, packId = 'zh-en'): ZhDictRecord[] {
   const regex = /^(\S+)\s+(\S+)\s+\[([^\]]+)\]\s+\/(.+)\/\s*$/;

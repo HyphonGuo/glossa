@@ -209,8 +209,6 @@ export default defineBackground(() => {
 
   // Lifecycle: install / startup
   chrome.runtime.onInstalled.addListener(() => {
-    void packManager.hydrateBundledCorePacks();
-
     chrome.contextMenus?.removeAll(() => {
       chrome.contextMenus?.create({
         id: CONTEXT_MENU_ID,
@@ -225,10 +223,6 @@ export default defineBackground(() => {
       });
       chrome.alarms?.create(ALARM_CACHE_PRUNE, { periodInMinutes: 60 * 6 });
     });
-  });
-
-  chrome.runtime.onStartup?.addListener(() => {
-    void packManager.hydrateBundledCorePacks();
   });
 
   chrome.alarms?.onAlarm.addListener((alarm) => {
@@ -620,10 +614,6 @@ export default defineBackground(() => {
 
       case 'PACKS_STATUS':
         return packManager.getStatus();
-
-      case 'PACKS_HYDRATE_CORE':
-        await packManager.hydrateBundledCorePacks();
-        return { ok: true };
 
       case 'PACKS_DOWNLOAD':
         void packManager

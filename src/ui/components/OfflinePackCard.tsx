@@ -22,8 +22,7 @@ export function OfflinePackCard({
   const status = record?.status;
   const isActive = status === 'downloading' || status === 'parsing' || status === 'indexing';
   const isDeleting = status === 'deleting';
-  const isReadyFull = status === 'ready' && record?.tier !== 'starter';
-  const isStarter = status === 'ready' && record?.tier === 'starter';
+  const isReady = status === 'ready';
   const isError = status === 'error';
   const downloadDone = status === 'parsing' || status === 'indexing' || status === 'ready';
   const downloadPct = Math.max(0, Math.min(100, record?.downloadPct ?? 0));
@@ -41,13 +40,12 @@ export function OfflinePackCard({
                 {spec.pairLabel}
               </Badge>
               <span className="text-sm font-bold text-[var(--gl-fg)]">{spec.title}</span>
-              {isReadyFull && (
+              {isReady && (
                 <Badge variant="success">
                   <CheckCircle2 className="h-3 w-3" />
                   Ready
                 </Badge>
               )}
-              {isStarter && <Badge variant="warning">Starter</Badge>}
               {isActive && (
                 <Badge variant="azure">
                   <Loader2 className="h-3 w-3 animate-spin" />
@@ -87,7 +85,7 @@ export function OfflinePackCard({
                 <X className="h-3.5 w-3.5" />
                 Cancel
               </Button>
-            ) : isReadyFull ? (
+            ) : isReady ? (
               <Button
                 variant="danger"
                 size="icon-sm"
@@ -96,21 +94,6 @@ export function OfflinePackCard({
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </Button>
-            ) : isStarter ? (
-              <>
-                <Button variant="primary" size="sm" onClick={() => onDownload(spec)}>
-                  <Download className="h-3.5 w-3.5" />
-                  Full ({spec.approxSizeLabel})
-                </Button>
-                <Button
-                  variant="danger"
-                  size="icon-sm"
-                  onClick={() => onDelete(spec)}
-                  title="Remove starter pack"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
-              </>
             ) : (
               <Button variant="primary" size="sm" onClick={() => onDownload(spec)}>
                 <Download className="h-3.5 w-3.5" />
@@ -248,7 +231,7 @@ export function OfflinePackCard({
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--gl-fg-muted)]">
         <span>
           {record?.status === 'ready'
-            ? `${record.entryCount.toLocaleString()} entries indexed${isStarter ? ' (starter)' : ''}`
+            ? `${record.entryCount.toLocaleString()} entries indexed`
             : spec.uncompressedSizeLabel
               ? `${spec.approxEntriesLabel} · ${spec.approxSizeLabel} transfer (${spec.uncompressedSizeLabel} uncompressed)`
               : `${spec.approxEntriesLabel} · ${spec.approxSizeLabel}`}

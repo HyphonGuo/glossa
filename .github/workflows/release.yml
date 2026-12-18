@@ -133,9 +133,10 @@ jobs:
             'vocabulary.html',
             'offscreen.html',
             'icon/128.png',
-            'packs/ecdict-core.jsonl.gz',
-            'packs/cedict-full.jsonl.gz',
+            'THIRD_PARTY_NOTICES.txt',
           ];
+
+          const forbiddenCompressedRe = /\.(gz|zip|rar|7z|tar|bz2|xz|tgz)$/i;
 
           const checks = [
             { file: `release-assets/glossa-${expectedVersion}-chrome.zip`, expectKey: true },
@@ -146,6 +147,11 @@ jobs:
 
           for (const { file, expectKey } of checks) {
             const files = unzipSync(readFileSync(file));
+            for (const entry of Object.keys(files)) {
+              if (forbiddenCompressedRe.test(entry)) {
+                throw new Error(`${file} contains nested compressed file (rejected by Edge Add-ons): ${entry}`);
+              }
+            }
             for (const entry of requiredEntries) {
               if (!(entry in files)) {
                 throw new Error(`${file} is missing required entry: ${entry}`);

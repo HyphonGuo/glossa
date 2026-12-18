@@ -846,8 +846,8 @@ function SettingsPage() {
           const importedPacks = packs.filter((p) => p.origin === 'imported');
           const dictSpecs = OFFLINE_PACK_CATALOG.filter((s) => s.category === 'dictionary');
           const enrichSpecs = OFFLINE_PACK_CATALOG.filter((s) => s.category === 'enrichment');
-          const readyFullCount = dictSpecs.filter(
-            (s) => packMap.get(s.packId)?.status === 'ready' && packMap.get(s.packId)?.tier !== 'starter',
+          const readyCount = dictSpecs.filter(
+            (s) => packMap.get(s.packId)?.status === 'ready',
           ).length;
           const totalIndexed = packs
             .filter((p) => p.status === 'ready')
@@ -857,10 +857,8 @@ function SettingsPage() {
             const st = packMap.get(s.packId)?.status;
             return st === 'downloading' || st === 'parsing' || st === 'indexing' || st === 'deleting';
           };
-          const countReadyFull = (list: OfflinePackSpec[]) =>
-            list.filter(
-              (s) => packMap.get(s.packId)?.status === 'ready' && packMap.get(s.packId)?.tier !== 'starter',
-            ).length;
+          const countReady = (list: OfflinePackSpec[]) =>
+            list.filter((s) => packMap.get(s.packId)?.status === 'ready').length;
 
           const enSpecs = dictSpecs.filter((s) => s.sourceBase === 'en');
           const zhSpecs = dictSpecs.filter((s) => s.sourceBase === 'zh');
@@ -875,25 +873,25 @@ function SettingsPage() {
             {
               id: 'en',
               label: 'English',
-              countText: `${countReadyFull(enSpecs)}/${enSpecs.length}`,
+              countText: `${countReady(enSpecs)}/${enSpecs.length}`,
               activeJob: enSpecs.some(isSpecActive),
             },
             {
               id: 'zh',
               label: 'Chinese',
-              countText: `${countReadyFull(zhSpecs)}/${zhSpecs.length}`,
+              countText: `${countReady(zhSpecs)}/${zhSpecs.length}`,
               activeJob: zhSpecs.some(isSpecActive),
             },
             {
               id: 'ja',
               label: 'Japanese',
-              countText: `${countReadyFull(jaSpecs)}/${jaSpecs.length}`,
+              countText: `${countReady(jaSpecs)}/${jaSpecs.length}`,
               activeJob: jaSpecs.some(isSpecActive),
             },
             {
               id: 'enrichments',
               label: 'Shared Enrichments',
-              countText: `${countReadyFull(enrichSpecs)}/${enrichSpecs.length}`,
+              countText: `${countReady(enrichSpecs)}/${enrichSpecs.length}`,
               activeJob: enrichSpecs.some(isSpecActive),
             },
             {
@@ -943,7 +941,7 @@ function SettingsPage() {
                 </div>
                 <div className="flex items-center gap-2">
                   <Badge variant="azure">
-                    {readyFullCount} / {dictSpecs.length} Full Installed
+                    {readyCount} / {dictSpecs.length} Installed
                   </Badge>
                   {totalIndexed > 0 && (
                     <Badge variant="neutral">{totalIndexed.toLocaleString()} entries</Badge>

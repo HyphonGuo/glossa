@@ -78,7 +78,6 @@ export type RpcRequest =
   | { type: 'SPEAK_TTS'; text: string; lang: ConcreteLang; rate: number }
   | { type: 'PLAY_AUDIO_URL'; url: string }
   | { type: 'PACKS_STATUS' }
-  | { type: 'PACKS_HYDRATE_CORE' }
   | { type: 'PACKS_DOWNLOAD'; packId: OfflinePackId }
   | { type: 'PACKS_CANCEL_DOWNLOAD'; packId: string }
   | { type: 'PACKS_DELETE'; packId: string }
@@ -114,7 +113,6 @@ export type RpcResponseMap = {
   SPEAK_TTS: { ok: boolean };
   PLAY_AUDIO_URL: { ok: boolean };
   PACKS_STATUS: { packs: PackRecord[] };
-  PACKS_HYDRATE_CORE: { ok: true };
   PACKS_DOWNLOAD: { started: true };
   PACKS_CANCEL_DOWNLOAD: { ok: true };
   PACKS_DELETE: { ok: true };

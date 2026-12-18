@@ -121,7 +121,6 @@ export interface PackRecord {
   sourceLang: BaseLang;
   targetLang?: BaseLang;
   version: string;
-  tier?: 'starter' | 'full';
   enabled: boolean;
   priority: number;
   status: 'pending' | 'downloading' | 'parsing' | 'indexing' | 'deleting' | 'ready' | 'error';

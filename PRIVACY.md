@@ -11,7 +11,7 @@ Glossa is an offline-first translator, dictionary, and vocabulary browser extens
 All core extension data is stored strictly inside your browser's extension storage (`IndexedDB` and `chrome.storage.local`):
 
 - **Saved Vocabulary:** Words you choose to save (term, source language, and timestamp). Glossa does **not** store browsing URLs, page titles, or surrounding webpage context sentences in your vocabulary.
-- **Offline Dictionaries & Lookup Cache:** Bundled starter packs, optional open-source offline dictionary packs you download, custom Yomitan archives you import, and temporary lookup cache entries.
+- **Offline Dictionaries & Lookup Cache:** Optional open-source offline dictionary packs you download, custom Yomitan archives you import, and temporary lookup cache entries.
 - **Settings & Preferences:** Target language, theme, trigger mode, disabled domains, and provider routing preferences.
 
 Glossa never reads or writes to host websites' `localStorage` or `IndexedDB`, and skips password input fields.
