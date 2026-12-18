@@ -1,0 +1,228 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing SemVer Git tag to release (e.g. v1.0.0)
+        required: true
+        type: string
+      draft:
+        description: Create release as a draft instead of publishing immediately
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish:
+    name: Verify, Pack & Publish GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout tagged ref
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Validate release tag and package version
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="$REF_NAME"
+          fi
+
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid release tag '$TAG'. Expected SemVer tag like v1.0.0 or v1.0.0-rc.1."
+            exit 1
+          fi
+
+          TAG_VERSION="${TAG#v}"
+          PKG_VERSION="$(node -p "JSON.parse(require('node:fs').readFileSync('package.json', 'utf8')).version")"
+
+          if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
+            echo "::error::Tag version ($TAG_VERSION) does not match package.json version ($PKG_VERSION)."
+            exit 1
+          fi
+
+          IS_PRERELEASE="false"
+          if [[ "$TAG_VERSION" == *-* ]]; then
+            IS_PRERELEASE="true"
+          fi
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$PKG_VERSION" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run unit and integration tests
+        run: npm test
+
+      - name: Pack sideload and store extension archives
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          rm -rf .output release-assets
+          mkdir -p release-assets
+
+          # Sideload / unpacked zips (retain fixed DEV_PUBLIC_KEY for stable extension ID & OAuth)
+          npm run zip
+          npm run zip:edge
+          mv ".output/glossa-${VERSION}-chrome.zip" "release-assets/glossa-${VERSION}-chrome.zip"
+          mv ".output/glossa-${VERSION}-edge.zip" "release-assets/glossa-${VERSION}-edge.zip"
+
+          # Store-submission zips (strip manifest key for Chrome Web Store / Edge Add-ons)
+          rm -rf .output
+          GLOSSA_STORE_RELEASE=1 npm run zip
+          GLOSSA_STORE_RELEASE=1 npm run zip:edge
+          mv ".output/glossa-${VERSION}-chrome.zip" "release-assets/glossa-${VERSION}-chrome-store.zip"
+          mv ".output/glossa-${VERSION}-edge.zip" "release-assets/glossa-${VERSION}-edge-store.zip"
+
+          (
+            cd release-assets
+            sha256sum glossa-*.zip > SHA256SUMS.txt
+            sha256sum -c SHA256SUMS.txt
+          )
+
+      - name: Verify packaged extension manifests and assets
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          node --input-type=module <<'EOF'
+          import { readFileSync } from 'node:fs';
+          import { unzipSync, strFromU8 } from 'fflate';
+
+          const expectedVersion = process.env.VERSION;
+          if (!expectedVersion) {
+            throw new Error('Missing VERSION environment variable');
+          }
+          const expectedNumericVersion = expectedVersion.split('-')[0];
+          const requiredEntries = [
+            'manifest.json',
+            'background.js',
+            'popup.html',
+            'settings.html',
+            'vocabulary.html',
+            'offscreen.html',
+            'icon/128.png',
+            'packs/ecdict-core.jsonl.gz',
+            'packs/cedict-full.jsonl.gz',
+          ];
+
+          const checks = [
+            { file: `release-assets/glossa-${expectedVersion}-chrome.zip`, expectKey: true },
+            { file: `release-assets/glossa-${expectedVersion}-edge.zip`, expectKey: true },
+            { file: `release-assets/glossa-${expectedVersion}-chrome-store.zip`, expectKey: false },
+            { file: `release-assets/glossa-${expectedVersion}-edge-store.zip`, expectKey: false },
+          ];
+
+          for (const { file, expectKey } of checks) {
+            const files = unzipSync(readFileSync(file));
+            for (const entry of requiredEntries) {
+              if (!(entry in files)) {
+                throw new Error(`${file} is missing required entry: ${entry}`);
+              }
+            }
+            const manifest = JSON.parse(strFromU8(files['manifest.json']));
+            if (manifest.manifest_version !== 3) {
+              throw new Error(`${file}: expected manifest_version 3, got ${manifest.manifest_version}`);
+            }
+            const effectiveVersion = manifest.version_name ?? manifest.version;
+            if (manifest.version !== expectedNumericVersion || effectiveVersion !== expectedVersion) {
+              throw new Error(
+                `${file}: version mismatch (manifest.version=${manifest.version}, version_name=${manifest.version_name}, expected=${expectedVersion})`
+              );
+            }
+            const hasKey = typeof manifest.key === 'string' && manifest.key.length > 0;
+            if (hasKey !== expectKey) {
+              throw new Error(`${file}: expected manifest.key present=${expectKey}, got ${hasKey}`);
+            }
+            console.log(`Verified ${file} (v${effectiveVersion}, key=${hasKey})`);
+          }
+          EOF
+
+      - name: Upload release artifacts to workflow run
+        uses: actions/upload-artifact@v4
+        with:
+          name: glossa-release-${{ steps.version.outputs.tag }}
+          path: release-assets/*
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+          IS_PRERELEASE: ${{ steps.version.outputs.is_prerelease }}
+          IS_DRAFT: ${{ github.event_name == 'workflow_dispatch' && inputs.draft || false }}
+        run: |
+          set -euo pipefail
+          ASSETS=(
+            "release-assets/glossa-${VERSION}-chrome.zip"
+            "release-assets/glossa-${VERSION}-edge.zip"
+            "release-assets/glossa-${VERSION}-chrome-store.zip"
+            "release-assets/glossa-${VERSION}-edge-store.zip"
+            "release-assets/SHA256SUMS.txt"
+          )
+
+          NOTES=$(cat <<EOF
+          ### Installation (Load Unpacked / Sideload)
+          1. Download \`glossa-${VERSION}-chrome.zip\` (Chrome / Chromium) or \`glossa-${VERSION}-edge.zip\` (Microsoft Edge) and extract it to a permanent folder.
+          2. Open \`chrome://extensions\` or \`edge://extensions\` and enable **Developer mode**.
+          3. Click **Load unpacked** and select the extracted folder.
+
+          > Sideload archives retain Glossa's fixed extension ID so local IndexedDB vocabulary, offline dictionary packs, and OneDrive OAuth sync remain stable across updates.
+          > Use the \`*-store.zip\` archives only for Chrome Web Store / Edge Add-ons submissions (manifest \`key\` omitted).
+          EOF
+          )
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; uploading updated assets..."
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
+          else
+            ARGS=(
+              "$TAG"
+              "${ASSETS[@]}"
+              --verify-tag
+              --title "Glossa ${TAG}"
+              --notes "$NOTES"
+              --generate-notes
+            )
+            if [ "$IS_PRERELEASE" = "true" ]; then
+              ARGS+=(--prerelease)
+            fi
+            if [ "$IS_DRAFT" = "true" ]; then
+              ARGS+=(--draft)
+            fi
+
+            gh release create "${ARGS[@]}"
+          fi
