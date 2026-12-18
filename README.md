@@ -216,3 +216,10 @@ Glossa's extension source code is separate from the third-party dictionary datas
 - **Moedict (重編國語辭典修訂本):** Dictionary text © Ministry of Education, R.O.C. under [CC BY-ND 3.0 TW](https://creativecommons.org/licenses/by-nd/3.0/tw/) (JSON mirror by [`g0v/moedict-data`](https://github.com/g0v/moedict-data) under CC0). Glossa does not bundle or redistribute Moedict data; if selected, it is downloaded directly to the user's browser for local private lookup.
 - **No endorsement:** None of the upstream dictionary projects or API providers endorse Glossa.
 
+---
+
+## License
+
+Glossa's source code is licensed under the [MIT License](./LICENSE). Bundled starter dictionary data and optional user-downloaded dictionary packs remain subject to their respective upstream licenses (see [`public/THIRD_PARTY_NOTICES.txt`](./public/THIRD_PARTY_NOTICES.txt)).
+
+
