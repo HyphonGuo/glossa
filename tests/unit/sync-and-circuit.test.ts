@@ -1,29 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { CircuitBreakerManager } from '../../src/core/circuit-breaker';
-import type { VocabularyItem } from '../../src/core/models';
+import type { VocabularyWireItem } from '../../src/core/models';
+import { applyPendingVocabOps } from '../../src/sync/merge-engine';
 import {
-  CHROME_SYNC_MAX_ITEM_BYTES,
-  decodeShardsToPayload,
-  encodePayloadToShards,
-  measureChromeStorageItemBytes,
-} from '../../src/sync/chrome-sync-provider';
-import { mergeVocabularySets, TOMBSTONE_RETENTION_MS } from '../../src/sync/merge-engine';
-import { SyncQuotaError, type SyncPayload } from '../../src/sync/sync-types';
+  buildOneDriveAuthorizeUrl,
+  generatePkcePair,
+  OneDriveSyncProvider,
+  parseJwtClaims,
+} from '../../src/sync/onedrive-provider';
+import { SyncConflictError, type SyncPayload } from '../../src/sync/sync-types';
 
-function makeVocab(overrides: Partial<VocabularyItem> = {}): VocabularyItem {
-  const term = overrides.term ?? 'ephemeral';
-  const sourceLang = overrides.sourceLang ?? 'en';
-  const normalizedTerm = sourceLang === 'en' ? term.toLowerCase() : term;
+function makeWire(overrides: Partial<VocabularyWireItem> = {}): VocabularyWireItem {
   return {
-    id: overrides.id ?? `${sourceLang}:${normalizedTerm}`,
-    term,
-    normalizedTerm,
-    sourceLang,
+    term: overrides.term ?? 'ephemeral',
+    sourceLang: overrides.sourceLang ?? 'en',
     createdAt: overrides.createdAt ?? 1000,
-    updatedAt: overrides.updatedAt ?? 1000,
-    deletedAt: overrides.deletedAt ?? null,
-    deviceId: overrides.deviceId ?? 'dev-a',
-    ...overrides,
   };
 }
 
@@ -59,105 +50,167 @@ describe('CircuitBreakerManager', () => {
   });
 });
 
-describe('Sync Merge Engine (Tombstones & LWW)', () => {
-  it('applies UTC updatedAt LWW with earliest createdAt preservation', () => {
-    const local = makeVocab({
-      id: 'en:ephemeral',
-      term: 'Ephemeral',
-      createdAt: 1000,
-      updatedAt: 5000,
-      deviceId: 'dev-a',
-    });
-    const remote = makeVocab({
-      id: 'en:ephemeral',
-      term: 'ephemeral',
-      createdAt: 800,
-      updatedAt: 4500,
-      deviceId: 'dev-b',
+describe('Local Pending Ops Sync Engine (Delta Replay & Hard Deletes)', () => {
+  it('replays local adds & hard deletes onto remote active list without tombstones or zombie resurrections', () => {
+    const remote: VocabularyWireItem[] = [
+      makeWire({ term: 'apple', sourceLang: 'en', createdAt: 1000 }),
+      makeWire({ term: 'banana', sourceLang: 'en', createdAt: 2000 }),
+      makeWire({ term: '食べる', sourceLang: 'ja', createdAt: 3000 }),
+    ];
+
+    const { merged, remoteNeedsPush } = applyPendingVocabOps(remote, {
+      adds: {
+        'zh-Hans:不是': makeWire({ term: '不是', sourceLang: 'zh-Hans', createdAt: 4000 }),
+        'en:banana': makeWire({ term: 'Banana', sourceLang: 'en', createdAt: 1500 }),
+      },
+      deletes: ['en:apple'],
     });
 
-    const { merged } = mergeVocabularySets([local], [remote], 2000, 6000);
-    expect(merged).toHaveLength(1);
-    expect(merged[0]!.term).toBe('Ephemeral');
-    expect(merged[0]!.createdAt).toBe(800);
+    expect(remoteNeedsPush).toBe(true);
+    expect(merged.map((i) => i.term)).toEqual(['不是', '食べる', 'Banana']);
+    // Preserves earliest createdAt when same case-insensitive word is updated
+    expect(merged.find((i) => i.term === 'Banana')?.createdAt).toBe(1500);
+    // Hard deleted item is completely absent (no deletedAt field)
+    expect(merged.some((i) => i.term === 'apple')).toBe(false);
+    expect('deletedAt' in merged[0]!).toBe(false);
+    expect('id' in merged[0]!).toBe(false);
   });
 
-  it('respects tombstones, later resurrections, natural-key dedupe, and 90-day tombstone GC', () => {
-    const now = 200_000_000_000;
-    const deleted = makeVocab({ id: 'en:d1', term: 'd1', updatedAt: now - 1000, deletedAt: now - 1000 });
-    const olderEdit = makeVocab({ id: 'en:d1', term: 'd1', updatedAt: now - 5000, deletedAt: null });
-    const expiredTombstone = makeVocab({
-      id: 'en:obsolete',
-      term: 'obsolete',
-      updatedAt: now - TOMBSTONE_RETENTION_MS - 10_000,
-      deletedAt: now - TOMBSTONE_RETENTION_MS - 10_000,
+  it('reports remoteNeedsPush = false when no pending ops alter the remote set', () => {
+    const remote: VocabularyWireItem[] = [
+      makeWire({ term: 'NASA', sourceLang: 'en', createdAt: 1000 }),
+    ];
+    const { merged, remoteNeedsPush } = applyPendingVocabOps(remote, {
+      adds: {},
+      deletes: ['en:nonexistent'],
     });
-
-    const { merged } = mergeVocabularySets([olderEdit, expiredTombstone], [deleted], 0, now);
-    expect(merged.find((i) => i.id === 'en:obsolete')).toBeUndefined();
-    expect(merged.find((i) => i.id === 'en:d1')?.deletedAt).toBe(now - 1000);
-
-    // Offline duplicate creation of same [term, sourceLang] with distinct legacy IDs reconciles deterministically
-    const dupA = makeVocab({ id: 'dup-a', term: 'lexicon', createdAt: 100, updatedAt: 500 });
-    const dupB = makeVocab({ id: 'dup-b', term: 'lexicon', createdAt: 200, updatedAt: 600 });
-    const recon = mergeVocabularySets([dupA], [dupB], 0, now);
-    const active = recon.merged.filter((i) => i.deletedAt === null);
-    expect(active).toHaveLength(1);
-    expect(active[0]!.id).toBe('dup-a');
+    expect(remoteNeedsPush).toBe(false);
+    expect(merged).toEqual(remote);
   });
 });
 
-describe('Tier 1 Sharded + Compressed chrome.storage.sync Packing', () => {
-  it('compresses and shards minimal payloads strictly under Chrome 8,192 B per-item limit and round-trips losslessly', () => {
-    const items: VocabularyItem[] = Array.from({ length: 400 }, (_, idx) =>
-      makeVocab({
-        term: `word-${idx}-${(idx * 97).toString(36)}`,
+describe('OneDrive AppFolder Sync Provider (PKCE & Graph API)', () => {
+  it('generates valid S256 PKCE pairs, authorize URLs, and decodes JWT identity claims', async () => {
+    const pkce = await generatePkcePair();
+    expect(pkce.codeVerifier.length).toBeGreaterThanOrEqual(43);
+    expect(pkce.codeChallenge).not.toMatch(/[+/=]/);
+    expect(pkce.state.length).toBeGreaterThanOrEqual(16);
+
+    const url = new URL(
+      buildOneDriveAuthorizeUrl({
+        clientId: 'client-123',
+        redirectUri: 'https://ext.chromiumapp.org/onedrive',
+        codeChallenge: pkce.codeChallenge,
+        state: pkce.state,
+        prompt: 'select_account',
       }),
     );
+    expect(url.searchParams.get('client_id')).toBe('client-123');
+    expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(url.searchParams.get('scope')).toContain('Files.ReadWrite.AppFolder');
+    expect(url.searchParams.get('prompt')).toBe('select_account');
 
-    const payload: SyncPayload = {
-      schemaVersion: 1,
-      exportedAt: Date.now(),
-      deviceId: 'dev-test',
-      items,
-    };
-
-    const { entries, shardCount } = encodePayloadToShards(payload);
-    expect(shardCount).toBeGreaterThanOrEqual(1);
-
-    // Verify hard Chrome per-key invariant (< 8,192 B)
-    for (const [k, v] of Object.entries(entries)) {
-      expect(measureChromeStorageItemBytes(k, v)).toBeLessThan(CHROME_SYNC_MAX_ITEM_BYTES);
-    }
-
-    const decoded = decodeShardsToPayload(entries);
-    expect(decoded.payload?.items).toHaveLength(400);
-    expect(decoded.payload?.items[42]?.term).toBe(items[42]?.term);
+    const payloadB64 = btoa(
+      unescape(encodeURIComponent(JSON.stringify({ name: 'Alice', preferred_username: 'alice@outlook.com' }))),
+    )
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
+    expect(parseJwtClaims(`hdr.${payloadB64}.sig`)).toEqual({
+      name: 'Alice',
+      email: 'alice@outlook.com',
+    });
   });
 
-  it('throws SyncQuotaError when incompressible data exceeds Chrome total sync quota', () => {
-    // Generate high-entropy incompressible strings to exceed 98 KB compressed
-    const items: VocabularyItem[] = Array.from({ length: 450 }, (_, idx) => {
-      let noise = '';
-      let seed = idx * 2654435761 + 17;
-      for (let j = 0; j < 400; j++) {
-        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-        noise += String.fromCharCode(33 + (seed % 90));
-      }
-      return makeVocab({
-        id: `huge-${idx}`,
-        term: noise,
-        normalizedTerm: noise,
-      });
-    });
-
-    const payload: SyncPayload = {
+  it('handles pull (304, 404, 200 downloadUrl) and push (200 ETag, 412 conflict) cleanly', async () => {
+    const samplePayload: SyncPayload = {
       schemaVersion: 1,
-      exportedAt: Date.now(),
-      deviceId: 'dev-test',
-      items,
+      exportedAt: 5000,
+      items: [makeWire({ term: '食べる', sourceLang: 'ja' })],
     };
 
-    expect(() => encodePayloadToShards(payload)).toThrow(SyncQuotaError);
+    const requests: Array<{ url: string; method?: string; headers?: Record<string, string> }> = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      requests.push({ url, method: init?.method, headers });
+
+      if (url.includes('download.example')) {
+        return new Response(JSON.stringify(samplePayload), { status: 200 });
+      }
+      if (init?.method === 'PUT') {
+        if (headers['If-Match'] === '"stale-etag"') {
+          return new Response('', { status: 412 });
+        }
+        return new Response(JSON.stringify({ eTag: '"new-etag-2"' }), { status: 200 });
+      }
+      if (headers['If-None-Match'] === '"etag-1"') {
+        return new Response(null, { status: 304 });
+      }
+      return new Response(
+        JSON.stringify({
+          eTag: '"etag-1"',
+          '@microsoft.graph.downloadUrl': 'https://download.example/glossa-vocabulary.json',
+        }),
+        { status: 200 },
+      );
+    };
+
+    const provider = new OneDriveSyncProvider(mockFetch);
+    const validCtx = {
+      config: { clientId: 'client-123' },
+      secrets: { accessToken: 'tok-ok', expiresAt: String(Date.now() + 600_000) },
+      signal: new AbortController().signal,
+    };
+
+    // 200 pull downloads payload & returns eTag
+    const pulled = await provider.pull(validCtx);
+    expect('payload' in pulled && pulled.etag).toBe('"etag-1"');
+    expect('payload' in pulled && pulled.payload?.items[0]?.term).toBe('食べる');
+
+    // 304 pull skips download when unchanged
+    const unchanged = await provider.pull(validCtx, '"etag-1"');
+    expect('notModified' in unchanged && unchanged.notModified).toBe(true);
+
+    // 200 push returns updated eTag
+    const pushed = await provider.push(samplePayload, validCtx, '"etag-1"');
+    expect(pushed.etag).toBe('"new-etag-2"');
+
+    // 412 push throws SyncConflictError for optimistic merge retry
+    await expect(provider.push(samplePayload, validCtx, '"stale-etag"')).rejects.toThrow(
+      SyncConflictError,
+    );
+  });
+
+  it('refreshes expired access tokens via refresh_token automatically', async () => {
+    let refreshed = false;
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('/token')) {
+        refreshed = true;
+        return new Response(
+          JSON.stringify({
+            access_token: 'fresh-access-tok',
+            refresh_token: 'rotated-refresh-tok',
+            expires_in: 3600,
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('', { status: 404 });
+    };
+
+    const provider = new OneDriveSyncProvider(mockFetch);
+    const res = await provider.pull({
+      config: { clientId: 'client-123' },
+      secrets: {
+        accessToken: 'expired-tok',
+        refreshToken: 'old-refresh-tok',
+        expiresAt: String(Date.now() - 10_000),
+      },
+      signal: new AbortController().signal,
+    });
+    expect(refreshed).toBe(true);
+    expect('payload' in res && res.payload).toBeNull();
   });
 });

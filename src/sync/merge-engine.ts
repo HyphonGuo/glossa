@@ -1,124 +1,68 @@
-import type { VocabularyItem } from '../core/models';
+import { vocabKey, type VocabularyWireItem } from '../core/models';
+import type { PendingVocabOps } from '../storage/vocabulary-repo';
 
-export const TOMBSTONE_RETENTION_MS = 90 * 24 * 60 * 60 * 1000; // 90 days
-
-export interface MergeResult {
-  merged: VocabularyItem[];
-  localChanged: boolean;
+export interface PendingMergeResult {
+  merged: VocabularyWireItem[];
   remoteNeedsPush: boolean;
 }
 
-function compareLww(a: VocabularyItem, b: VocabularyItem): number {
-  if (a.updatedAt !== b.updatedAt) return a.updatedAt - b.updatedAt;
-  return a.deviceId.localeCompare(b.deviceId);
-}
-
-export function mergeTwoItems(
-  local: VocabularyItem,
-  remote: VocabularyItem,
-): VocabularyItem {
-  const cmp = compareLww(local, remote);
-  const winner = cmp >= 0 ? local : remote;
-
-  return {
-    ...winner,
-    createdAt: Math.min(local.createdAt, remote.createdAt),
-  };
-}
-
 /**
- * Deterministic CRDT-lite merge engine:
- *  - Matches by `id`
- *  - Reconciles independent offline duplicates sharing `[normalizedTerm, sourceLang]`
- *  - Applies UTC `updatedAt` LWW with deterministic `deviceId` tie-breaker
- *  - Respects `deletedAt` tombstones and resurrections
+ * Local Pending Ops (Delta Replay) sync merge:
+ *  - Starts from the remote active vocabulary list
+ *  - Applies local pending hard deletes (`pendingOps.deletes`)
+ *  - Applies local pending additions (`pendingOps.adds`), preserving earliest `createdAt`
+ *  - Zero tombstones, zero soft deletion, deterministic ordering by `createdAt` descending
  */
-export function mergeVocabularySets(
-  localItems: VocabularyItem[],
-  remoteItems: VocabularyItem[],
-  _lastSyncedAt = 0,
-  nowMs = Date.now(),
-): MergeResult {
-  const byId = new Map<string, VocabularyItem>();
-  const localById = new Map(localItems.map((i) => [i.id, i]));
-  const remoteById = new Map(remoteItems.map((i) => [i.id, i]));
+export function applyPendingVocabOps(
+  remoteItems: VocabularyWireItem[],
+  pendingOps: PendingVocabOps,
+): PendingMergeResult {
+  const map = new Map<string, VocabularyWireItem>();
 
-  const allIds = new Set([...localById.keys(), ...remoteById.keys()]);
-  for (const id of allIds) {
-    const loc = localById.get(id);
-    const rem = remoteById.get(id);
-    if (loc && rem) {
-      byId.set(id, mergeTwoItems(loc, rem));
-    } else if (loc) {
-      byId.set(id, loc);
-    } else if (rem) {
-      byId.set(id, rem);
-    }
-  }
-
-  // Reconcile natural-key duplicates (two active items with identical [normalizedTerm, sourceLang] but different IDs)
-  const activeByNaturalKey = new Map<string, VocabularyItem>();
-  for (const item of Array.from(byId.values())) {
-    if (item.deletedAt !== null) continue;
-    const natKey = `${item.sourceLang}::${item.normalizedTerm}`;
-    const existing = activeByNaturalKey.get(natKey);
-    if (!existing) {
-      activeByNaturalKey.set(natKey, item);
-      continue;
-    }
-
-    const keepExisting =
-      existing.createdAt !== item.createdAt
-        ? existing.createdAt < item.createdAt
-        : existing.id < item.id;
-    const canonical = keepExisting ? existing : item;
-    const duplicate = keepExisting ? item : existing;
-
-    const combined = mergeTwoItems(canonical, duplicate);
-    combined.id = canonical.id;
-    combined.deletedAt = null;
-    combined.updatedAt = Math.max(canonical.updatedAt, duplicate.updatedAt);
-
-    const tombstone: VocabularyItem = {
-      ...duplicate,
-      deletedAt: nowMs,
-      updatedAt: Math.max(duplicate.updatedAt + 1, nowMs),
+  for (const item of remoteItems) {
+    const cleanTerm = item.term.trim();
+    if (!cleanTerm) continue;
+    const wire: VocabularyWireItem = {
+      term: cleanTerm,
+      sourceLang: item.sourceLang,
+      createdAt: item.createdAt,
     };
-
-    byId.set(canonical.id, combined);
-    byId.set(duplicate.id, tombstone);
-    activeByNaturalKey.set(natKey, combined);
-  }
-
-  // Garbage-collect tombstones older than 90 days
-  const merged = compactTombstones(Array.from(byId.values()), nowMs);
-
-  const localChanged = !setsEqual(localItems, merged);
-  const remoteNeedsPush = !setsEqual(remoteItems, merged);
-
-  return { merged, localChanged, remoteNeedsPush };
-}
-
-export function compactTombstones(items: VocabularyItem[], nowMs = Date.now()): VocabularyItem[] {
-  return items.filter(
-    (item) => item.deletedAt === null || nowMs - item.deletedAt < TOMBSTONE_RETENTION_MS,
-  );
-}
-
-function setsEqual(a: VocabularyItem[], b: VocabularyItem[]): boolean {
-  if (a.length !== b.length) return false;
-  const mapA = new Map(a.map((i) => [i.id, i]));
-  for (const itemB of b) {
-    const itemA = mapA.get(itemB.id);
-    if (!itemA) return false;
-    if (
-      itemA.updatedAt !== itemB.updatedAt ||
-      itemA.deletedAt !== itemB.deletedAt ||
-      itemA.deviceId !== itemB.deviceId ||
-      itemA.term !== itemB.term
-    ) {
-      return false;
+    const key = vocabKey(wire);
+    const existing = map.get(key);
+    if (!existing || wire.createdAt < existing.createdAt) {
+      map.set(key, wire);
     }
   }
-  return true;
+
+  let changedRemote = false;
+
+  for (const delKey of pendingOps.deletes) {
+    if (map.delete(delKey)) {
+      changedRemote = true;
+    }
+  }
+
+  for (const [addKey, added] of Object.entries(pendingOps.adds)) {
+    const cleanTerm = added.term.trim();
+    if (!cleanTerm) continue;
+    const existing = map.get(addKey);
+    if (!existing) {
+      map.set(addKey, {
+        term: cleanTerm,
+        sourceLang: added.sourceLang,
+        createdAt: added.createdAt,
+      });
+      changedRemote = true;
+    } else if (added.createdAt < existing.createdAt || added.term !== existing.term) {
+      map.set(addKey, {
+        term: cleanTerm,
+        sourceLang: added.sourceLang,
+        createdAt: Math.min(existing.createdAt, added.createdAt),
+      });
+      changedRemote = true;
+    }
+  }
+
+  const merged = Array.from(map.values()).sort((a, b) => b.createdAt - a.createdAt);
+  return { merged, remoteNeedsPush: changedRemote };
 }

@@ -1,8 +1,13 @@
 import {
   BookOpen,
+  Check,
+  CheckCircle2,
   Cloud,
+  Copy,
   Database,
   Loader2,
+  LogIn,
+  LogOut,
   Monitor,
   Moon,
   Plug,
@@ -26,7 +31,6 @@ import {
 import type { BaseLang, ConcreteLang, LookupMode } from '../../src/core/models';
 import {
   DEFAULT_USER_SETTINGS,
-  type SyncProviderId,
   type ThemeMode,
   type TonePalette,
   type TriggerMode,
@@ -35,8 +39,10 @@ import {
 import type { PackRecord } from '../../src/storage/db';
 import { OFFLINE_PACK_CATALOG, type OfflinePackSpec } from '../../src/storage/offline-catalog';
 import type { PackWorkerEvent, PackWorkerPayload } from '../../src/storage/pack-worker';
-import { GitHubGistSyncProvider } from '../../src/sync/gist-provider';
-import { WebDavSyncProvider } from '../../src/sync/webdav-provider';
+import {
+  ONEDRIVE_PERMISSION_ORIGINS,
+  ONEDRIVE_SYNC_FILENAME,
+} from '../../src/sync/onedrive-provider';
 import { ConfigForm } from '../../src/ui/components/ConfigForm';
 import { OfflinePackCard } from '../../src/ui/components/OfflinePackCard';
 import { RoutingPairCard } from '../../src/ui/components/RoutingPairCard';
@@ -52,9 +58,6 @@ type SettingsTab = 'general' | 'providers' | 'dictionaries' | 'sync';
 type ProviderSubTab = 'dictionary' | 'translation' | 'routing';
 type DictSubTab = 'en' | 'zh' | 'ja' | 'enrichments' | 'custom';
 const VALID_TABS = new Set<SettingsTab>(['general', 'providers', 'dictionaries', 'sync']);
-
-const gistSchema = new GitHubGistSyncProvider().configSchema;
-const webdavSchema = new WebDavSyncProvider().configSchema;
 
 const TARGET_LANG_OPTIONS: Array<SelectOption<ConcreteLang>> = [
   { value: 'zh-Hans', label: '简体中文 (Default)' },
@@ -83,13 +86,6 @@ const TONE_OPTIONS: Array<SelectOption<TonePalette>> = [
   { value: 'classic', label: 'Classic (Red / Green / Azure / Purple)' },
   { value: 'colorblind', label: 'Colorblind-Safe (Okabe-Ito)' },
   { value: 'subtle', label: 'Subtle' },
-];
-
-const SYNC_OPTIONS: Array<SelectOption<SyncProviderId>> = [
-  { value: 'chrome-sync', label: 'Tier 1: Browser Account Sync (chrome.storage.sync)' },
-  { value: 'github-gist', label: 'Tier 2: GitHub Gist (Cross-Browser Chrome ↔ Edge)' },
-  { value: 'webdav', label: 'Tier 2: WebDAV (Nextcloud / Jianguoyun / Self-Hosted)' },
-  { value: 'disabled', label: 'Disabled (Local IndexedDB only)' },
 ];
 
 async function requestOptionalOriginPermission(rawUrl: string): Promise<void> {
@@ -127,6 +123,10 @@ function SettingsPage() {
   const [routingPairs, setRoutingPairs] = useState<RoutingPairDTO[]>([]);
   const [packs, setPacks] = useState<PackRecord[]>([]);
   const [syncStatus, setSyncStatus] = useState<SyncStatusDTO | null>(null);
+  const [oneDriveClientId, setOneDriveClientId] = useState('');
+  const [oneDriveBusy, setOneDriveBusy] = useState(false);
+  const [syncActionError, setSyncActionError] = useState<string | null>(null);
+  const [copiedRedirect, setCopiedRedirect] = useState(false);
   const [packMsg, setPackMsg] = useState<string | null>(null);
   const [domainInput, setDomainInput] = useState('');
   const yomitanInputRef = useRef<HTMLInputElement>(null);
@@ -217,6 +217,7 @@ function SettingsPage() {
     setRoutingPairs(rp);
     setPacks(pk.packs);
     setSyncStatus(st);
+    setOneDriveClientId(s.sync.onedriveClientId ?? '');
   };
 
   useEffect(() => {
@@ -361,10 +362,51 @@ function SettingsPage() {
     { id: 'sync', label: 'Sync', icon: Cloud },
   ];
 
-  const quotaPct =
-    syncStatus?.quotaUsedBytes && syncStatus?.quotaMaxBytes
-      ? Math.min(100, Math.round((syncStatus.quotaUsedBytes / syncStatus.quotaMaxBytes) * 100))
-      : 0;
+  const handleOneDriveSignIn = async () => {
+    setSyncActionError(null);
+    const granted = await requestPackPermissions(ONEDRIVE_PERMISSION_ORIGINS);
+    if (!granted) {
+      setSyncActionError('Microsoft sign-in requires permission to connect to Microsoft Graph / OneDrive.');
+      return;
+    }
+    setOneDriveBusy(true);
+    try {
+      const st = await sendRpc({
+        type: 'ONEDRIVE_SIGN_IN',
+        clientId: oneDriveClientId.trim() || undefined,
+      });
+      setSyncStatus(st);
+      await refreshAll();
+    } catch (err) {
+      setSyncActionError(err instanceof Error ? err.message : 'OneDrive sign-in failed');
+    } finally {
+      setOneDriveBusy(false);
+    }
+  };
+
+  const handleOneDriveSignOut = async () => {
+    setSyncActionError(null);
+    setOneDriveBusy(true);
+    try {
+      const st = await sendRpc({ type: 'ONEDRIVE_SIGN_OUT' });
+      setSyncStatus(st);
+      await refreshAll();
+    } finally {
+      setOneDriveBusy(false);
+    }
+  };
+
+  const handleCopyRedirectUri = async () => {
+    const uri = syncStatus?.onedrive.redirectUri;
+    if (!uri) return;
+    try {
+      await navigator.clipboard.writeText(uri);
+      setCopiedRedirect(true);
+      setTimeout(() => setCopiedRedirect(false), 1500);
+    } catch {
+      // Ignore clipboard error
+    }
+  };
 
   return (
     <div
@@ -1148,146 +1190,287 @@ function SettingsPage() {
         })()}
 
         {/* TAB 4: Sync */}
-        {tab === 'sync' && (
-          <div className="w-full space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+        {tab === 'sync' && (() => {
+          const settingsSync = syncStatus?.settingsSync;
+          const od = syncStatus?.onedrive;
+          const connected = Boolean(od?.connected && settings.sync.providerId === 'onedrive');
+          const needsReconnect = Boolean(syncStatus?.needsReconnect);
+          const hasClientId = Boolean(oneDriveClientId.trim() || od?.hasBuiltInClientId);
+
+          return (
+            <div className="w-full space-y-6">
               <div>
-                <h2 className="m-0 text-lg font-bold text-[var(--gl-fg)]">
-                  Cross-Device Vocabulary Sync
-                </h2>
+                <h2 className="m-0 text-lg font-bold text-[var(--gl-fg)]">Sync</h2>
                 <p className="mt-1 mb-0 text-xs text-[var(--gl-fg-muted)]">
-                  Deterministic LWW + tombstone + tag set-union merge across browser accounts or Chrome ↔ Edge via Gist/WebDAV.
+                  Sync extension preferences automatically with your browser account, and back up your saved vocabulary via OneDrive.
                 </p>
               </div>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={async () => {
-                  const st = await sendRpc({ type: 'SYNC_NOW' });
-                  setSyncStatus(st);
-                  await refreshAll();
-                }}
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${syncStatus?.syncing ? 'animate-spin' : ''}`} />
-                {syncStatus?.syncing ? 'Syncing…' : 'Sync Now'}
-              </Button>
-            </div>
 
-            <div className="space-y-4 rounded-2xl bg-[var(--gl-surface-subtle)] p-5 text-xs">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="font-semibold text-[var(--gl-fg)]">Active Sync Tier</label>
-                  <span className="text-[11px] text-[var(--gl-fg-muted)]">
-                    {syncStatus?.lastSyncedAt
-                      ? `Last synced ${new Date(syncStatus.lastSyncedAt).toLocaleString('en-US', {
-                          year: 'numeric',
-                          month: 'short',
-                          day: 'numeric',
-                          hour: 'numeric',
-                          minute: '2-digit',
-                        })}`
-                      : 'Not synced yet'}
-                  </span>
-                </div>
-                <GlSelect
-                  value={settings.sync.providerId}
-                  onValueChange={(val) =>
-                    void updateSettings({
-                      sync: { ...settings.sync, providerId: val },
-                    }).then(refreshAll)
-                  }
-                  options={SYNC_OPTIONS}
-                  ariaLabel="Active sync tier"
-                  className="bg-[var(--gl-surface)]"
-                />
-              </div>
-
-              {syncStatus?.lastError && (
-                <div className="rounded-lg bg-[var(--gl-danger-soft)] px-3 py-2 font-medium text-[var(--gl-danger)]">
-                  {syncStatus.lastError}
-                </div>
-              )}
-
-              {settings.sync.providerId === 'chrome-sync' && syncStatus?.quotaMaxBytes && (
-                <div className="space-y-1.5 pt-1">
-                  <div className="flex justify-between text-[11px] text-[var(--gl-fg-muted)]">
-                    <span>Sharded + Compressed Quota Usage</span>
-                    <span>
-                      {(syncStatus.quotaUsedBytes ?? 0).toLocaleString()} /{' '}
-                      {syncStatus.quotaMaxBytes.toLocaleString()} B ({quotaPct}%)
-                    </span>
-                  </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--gl-border)]">
-                    <div
-                      className="h-full rounded-full transition-all"
-                      style={{
-                        width: `${quotaPct}%`,
-                        backgroundColor: quotaPct >= 80 ? 'var(--gl-warning)' : 'var(--gl-primary)',
+              {/* Channel A: Extension Settings Sync via Edge / Chrome Account */}
+              <section className="space-y-3">
+                <h3 className="m-0 text-[11px] font-bold uppercase tracking-wider text-[var(--gl-fg-muted)]">
+                  Extension Settings (Edge / Chrome Account)
+                </h3>
+                <div className="space-y-3 rounded-2xl bg-[var(--gl-surface-subtle)] p-5 text-xs">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-[var(--gl-fg)]">
+                          Browser Account Sync
+                        </span>
+                        <Badge variant={settingsSync?.enabled ? 'success' : 'neutral'}>
+                          {settingsSync?.enabled ? 'Enabled' : 'Local Only'}
+                        </Badge>
+                      </div>
+                      <p className="m-0 leading-relaxed text-[var(--gl-fg-muted)]">
+                        Syncs target language, default mode, theme, provider routing order, and disabled domains across your signed-in Edge or Chrome profiles.
+                      </p>
+                    </div>
+                    <GlSwitch
+                      checked={Boolean(settingsSync?.enabled ?? true)}
+                      ariaLabel="Sync extension settings via browser account"
+                      onCheckedChange={async (enabled) => {
+                        const st = await sendRpc({ type: 'SET_SETTINGS_ACCOUNT_SYNC', enabled });
+                        setSyncStatus(st);
                       }}
                     />
                   </div>
-                  {quotaPct >= 80 && (
-                    <div className="text-[11px] font-medium text-[var(--gl-warning)]">
-                      Approaching browser sync quota — switch to GitHub Gist or WebDAV for unlimited cross-browser sync.
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--gl-border)] pt-3 text-[11px] text-[var(--gl-fg-muted)]">
+                    <span>
+                      Offline dictionaries, lookup cache, and OAuth tokens always stay local to this device.
+                    </span>
+                    {settingsSync?.enabled && (
+                      <span className="shrink-0 font-mono">
+                        {(settingsSync.usedBytes / 1024).toFixed(1)} KB /{' '}
+                        {Math.round(settingsSync.maxBytes / 1024)} KB
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </section>
+
+              {/* Channel B: Vocabulary Sync via OneDrive App Folder */}
+              <section className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="m-0 text-[11px] font-bold uppercase tracking-wider text-[var(--gl-fg-muted)]">
+                    Vocabulary Sync (OneDrive)
+                  </h3>
+                  {connected && (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={syncStatus?.syncing || oneDriveBusy}
+                      onClick={async () => {
+                        setSyncActionError(null);
+                        const st = await sendRpc({ type: 'SYNC_NOW' });
+                        setSyncStatus(st);
+                      }}
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 ${syncStatus?.syncing ? 'animate-spin' : ''}`}
+                      />
+                      {syncStatus?.syncing ? 'Syncing…' : 'Sync Now'}
+                    </Button>
+                  )}
+                </div>
+
+                <div className="space-y-4 rounded-2xl bg-[var(--gl-surface-subtle)] p-5 text-xs">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-[var(--gl-fg)]">
+                          Microsoft OneDrive
+                        </span>
+                        {connected && !needsReconnect && (
+                          <Badge variant="success">
+                            <CheckCircle2 className="h-3 w-3" />
+                            Connected
+                          </Badge>
+                        )}
+                        {connected && needsReconnect && (
+                          <Badge variant="warning">Reconnect Needed</Badge>
+                        )}
+                        {!connected && <Badge variant="neutral">Not Connected</Badge>}
+                      </div>
+                      <p className="m-0 leading-relaxed text-[var(--gl-fg-muted)]">
+                        Stores only minimal word records in your private sandboxed{' '}
+                        <code className="rounded bg-[var(--gl-surface)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--gl-fg-secondary)]">
+                          Apps/Glossa/{ONEDRIVE_SYNC_FILENAME}
+                        </code>{' '}
+                        folder using least-privilege OAuth 2.0 PKCE (<code className="font-mono text-[11px]">Files.ReadWrite.AppFolder</code>).
+                      </p>
+                    </div>
+                  </div>
+
+                  {(syncActionError || syncStatus?.lastError) && (
+                    <div className="rounded-xl bg-[var(--gl-danger-soft)] px-3.5 py-2.5 font-medium text-[var(--gl-danger)]">
+                      {syncActionError || syncStatus?.lastError}
+                    </div>
+                  )}
+
+                  {connected ? (
+                    <div className="space-y-4 border-t border-[var(--gl-border)] pt-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[var(--gl-surface)] px-3.5 py-3">
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="truncate font-semibold text-[var(--gl-fg)]">
+                            {od?.accountName || od?.accountEmail || 'Microsoft Account'}
+                          </div>
+                          {od?.accountName && od?.accountEmail && (
+                            <div className="truncate text-[11px] text-[var(--gl-fg-muted)]">
+                              {od.accountEmail}
+                            </div>
+                          )}
+                          <div className="text-[11px] text-[var(--gl-fg-muted)]">
+                            {syncStatus?.lastSyncedAt
+                              ? `Last synced ${new Date(syncStatus.lastSyncedAt).toLocaleString('en-US', {
+                                  year: 'numeric',
+                                  month: 'short',
+                                  day: 'numeric',
+                                  hour: 'numeric',
+                                  minute: '2-digit',
+                                })}`
+                              : 'Not synced yet'}
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-2">
+                          {needsReconnect && (
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              disabled={oneDriveBusy}
+                              onClick={() => void handleOneDriveSignIn()}
+                            >
+                              {oneDriveBusy ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <LogIn className="h-3.5 w-3.5" />
+                              )}
+                              Reconnect
+                            </Button>
+                          )}
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={oneDriveBusy}
+                            onClick={() => void handleOneDriveSignOut()}
+                          >
+                            <LogOut className="h-3.5 w-3.5" />
+                            Sign Out
+                          </Button>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-4">
+                        <div>
+                          <div className="font-semibold text-[var(--gl-fg)]">
+                            Automatic Vocabulary Sync
+                          </div>
+                          <div className="text-[11px] text-[var(--gl-fg-muted)]">
+                            Push changes 15 seconds after edits and pull automatically every 15 minutes or when opening Vocabulary.
+                          </div>
+                        </div>
+                        <GlSwitch
+                          checked={settings.sync.autoSync}
+                          ariaLabel="Enable automatic OneDrive vocabulary sync"
+                          onCheckedChange={(autoSync) =>
+                            void updateSettings({
+                              sync: { ...settings.sync, autoSync },
+                            })
+                          }
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-4 border-t border-[var(--gl-border)] pt-4">
+                      {!od?.hasBuiltInClientId && (
+                        <div className="space-y-3">
+                          <div className="space-y-1.5">
+                            <label className="block font-semibold text-[var(--gl-fg)]">
+                              Microsoft Entra Application (Client) ID
+                            </label>
+                            <Input
+                              type="text"
+                              value={oneDriveClientId}
+                              onChange={(e) => setOneDriveClientId(e.target.value)}
+                              onBlur={() => {
+                                if (oneDriveClientId.trim() !== (settings.sync.onedriveClientId ?? '')) {
+                                  void updateSettings({
+                                    sync: {
+                                      ...settings.sync,
+                                      onedriveClientId: oneDriveClientId.trim(),
+                                    },
+                                  });
+                                }
+                              }}
+                              placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                              className="bg-[var(--gl-surface)] font-mono text-xs"
+                            />
+                            <p className="m-0 text-[11px] text-[var(--gl-fg-muted)]">
+                              Public SPA Client ID (no client secret needed). Synced automatically with your browser settings.
+                            </p>
+                          </div>
+
+                          {od?.redirectUri && (
+                            <div className="space-y-1.5">
+                              <label className="block font-semibold text-[var(--gl-fg)]">
+                                Redirect URI (Single-page application platform)
+                              </label>
+                              <div className="flex items-center gap-2">
+                                <code className="min-w-0 flex-1 truncate rounded-xl bg-[var(--gl-surface)] px-3 py-2 font-mono text-[11px] text-[var(--gl-fg-secondary)]">
+                                  {od.redirectUri}
+                                </code>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => void handleCopyRedirectUri()}
+                                >
+                                  {copiedRedirect ? (
+                                    <>
+                                      <Check className="h-3.5 w-3.5 text-[var(--gl-success)]" />
+                                      Copied
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy className="h-3.5 w-3.5" />
+                                      Copy
+                                    </>
+                                  )}
+                                </Button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-2.5">
+                        <Button
+                          variant="primary"
+                          size="md"
+                          disabled={!hasClientId || oneDriveBusy}
+                          onClick={() => void handleOneDriveSignIn()}
+                        >
+                          {oneDriveBusy ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <LogIn className="h-4 w-4" />
+                          )}
+                          {oneDriveBusy ? 'Signing in…' : 'Sign in with Microsoft'}
+                        </Button>
+                        {!hasClientId && (
+                          <span className="text-[11px] text-[var(--gl-fg-muted)]">
+                            Enter your Entra Client ID above to connect OneDrive.
+                          </span>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>
-              )}
-
-              {settings.sync.providerId === 'github-gist' && (
-                <ConfigForm
-                  schema={gistSchema}
-                  initialConfig={settings.sync.configs['github-gist'] ?? {}}
-                  configuredSecrets={[]}
-                  onSave={async (cfg, secrets) => {
-                    await requestOptionalOriginPermission('https://api.github.com/');
-                    await updateSettings({
-                      sync: {
-                        ...settings.sync,
-                        configs: { ...settings.sync.configs, 'github-gist': cfg },
-                      },
-                    });
-                    if (Object.keys(secrets).length > 0) {
-                      await sendRpc({
-                        type: 'SET_PROVIDER_SECRETS',
-                        providerId: 'sync:github-gist',
-                        secrets,
-                      });
-                    }
-                  }}
-                  onTest={() => sendRpc({ type: 'SYNC_TEST', providerId: 'github-gist' })}
-                />
-              )}
-
-              {settings.sync.providerId === 'webdav' && (
-                <ConfigForm
-                  schema={webdavSchema}
-                  initialConfig={settings.sync.configs.webdav ?? {}}
-                  configuredSecrets={[]}
-                  onSave={async (cfg, secrets) => {
-                    if (typeof cfg.endpointUrl === 'string' && cfg.endpointUrl) {
-                      await requestOptionalOriginPermission(cfg.endpointUrl);
-                    }
-                    await updateSettings({
-                      sync: {
-                        ...settings.sync,
-                        configs: { ...settings.sync.configs, webdav: cfg },
-                      },
-                    });
-                    if (Object.keys(secrets).length > 0) {
-                      await sendRpc({
-                        type: 'SET_PROVIDER_SECRETS',
-                        providerId: 'sync:webdav',
-                        secrets,
-                      });
-                    }
-                  }}
-                  onTest={() => sendRpc({ type: 'SYNC_TEST', providerId: 'webdav' })}
-                />
-              )}
+              </section>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </Card>
     </div>
   );

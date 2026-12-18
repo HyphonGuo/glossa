@@ -434,12 +434,12 @@ export default defineContentScript({
     };
     chrome.runtime.onMessage.addListener(onMessage);
 
-    // Live-react to settings changes (e.g., from Popup or Dashboard)
+    // Live-react to settings changes (both browser-synced across devices & local fallback)
     const onStorageChange = (
       changes: Record<string, chrome.storage.StorageChange>,
       areaName: string,
     ) => {
-      if (areaName === 'local' && changes.glossa_settings_v1?.newValue) {
+      if ((areaName === 'sync' || areaName === 'local') && changes.glossa_settings_v1?.newValue) {
         settings = {
           ...DEFAULT_USER_SETTINGS,
           ...(changes.glossa_settings_v1.newValue as UserSettings),

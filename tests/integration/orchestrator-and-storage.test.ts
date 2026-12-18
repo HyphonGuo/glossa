@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CircuitBreakerManager } from '../../src/core/circuit-breaker';
-import type { ConcreteLang, DictionaryEntry, TranslationResult } from '../../src/core/models';
+import { vocabKey, type ConcreteLang, type DictionaryEntry, type TranslationResult } from '../../src/core/models';
 import { LookupOrchestrator } from '../../src/core/orchestrator';
 import {
   ProviderError,
@@ -405,7 +405,7 @@ describe('Offline Dictionaries, Yomitan Import, Vocabulary & Export', () => {
     expect(deletedFreq).toBe(0);
   });
 
-  it('stores minimal vocabulary records with deterministic natural-key IDs and supports lazy-resolved JSON/CSV/Anki export', async () => {
+  it('stores Option B minimal vocabulary records with compound PK, hard deletes, pending ops, and schemaVersion 1 export', async () => {
     await expect(
       vocabRepo.upsert({
         term: '   ',
@@ -414,37 +414,54 @@ describe('Offline Dictionaries, Yomitan Import, Vocabulary & Export', () => {
     ).rejects.toThrow(/empty/i);
 
     const saved = await vocabRepo.upsert({
-      term: 'Ephemeral',
+      term: '  NASA  ',
       sourceLang: 'en',
     });
-    expect(saved.id).toBe('en:ephemeral');
-    expect(saved.normalizedTerm).toBe('ephemeral');
-    expect('savedSenses' in saved).toBe(false);
-    expect('tags' in saved).toBe(false);
-    expect('targetLang' in saved).toBe(false);
-    expect('contextSentence' in saved).toBe(false);
-    expect('sourceUrl' in saved).toBe(false);
+    expect(saved.term).toBe('NASA');
+    expect(saved.normalizedTerm).toBe('nasa');
+    expect(vocabKey(saved)).toBe('en:nasa');
+    expect('id' in saved).toBe(false);
+    expect('deletedAt' in saved).toBe(false);
+    expect('updatedAt' in saved).toBe(false);
+    expect('deviceId' in saved).toBe(false);
+
+    // Case-insensitive dedupe: "nasa" updates same PK instead of creating a duplicate
+    await vocabRepo.upsert({ term: 'nasa', sourceLang: 'en' });
+    expect(await vocabRepo.list()).toHaveLength(1);
+    await vocabRepo.upsert({ term: 'NASA', sourceLang: 'en' });
 
     const all = await vocabRepo.list();
     const resolved = {
-      [saved.id]: { reading: '/ɪˈfemərəl/', definition: '[adj] 短暂的' },
+      [vocabKey(saved)]: { reading: '/ˈnæsə/', definition: '[noun] 美国国家航空航天局' },
     };
     const jsonExp = exportVocabularyJson(all);
+    const parsedEnv = JSON.parse(jsonExp.content);
+    expect(parsedEnv.schemaVersion).toBe(1);
+    expect(parsedEnv.items).toEqual([
+      { term: 'NASA', sourceLang: 'en', createdAt: saved.createdAt },
+    ]);
+
     const csvExp = exportVocabularyCsv(all, 'zh-Hans', resolved);
     const ankiExp = exportVocabularyAnkiTsv(all, resolved);
 
     expect(csvExp.content.startsWith('\uFEFF')).toBe(true);
-    expect(csvExp.content).not.toContain('context_sentence');
-    expect(csvExp.content).not.toContain('source_url');
-    expect(csvExp.content).toContain('Ephemeral');
-    expect(csvExp.content).toContain('[adj] 短暂的');
+    expect(csvExp.content).toContain('NASA');
+    expect(csvExp.content).toContain('[noun] 美国国家航空航天局');
     expect(ankiExp.content).toContain('#separator:tab');
-    expect(ankiExp.content).toContain('Ephemeral\t/ɪˈfemərəl/\t[adj] 短暂的\ten\tglossa en');
+    expect(ankiExp.content).toContain('NASA\t/ˈnæsə/\t[noun] 美国国家航空航天局\ten\tglossa en');
 
     const reparsed = parseVocabularyImportJson(jsonExp.content);
     expect(reparsed.validItems).toHaveLength(1);
-    expect(reparsed.validItems[0]?.term).toBe('Ephemeral');
+    expect(reparsed.validItems[0]?.term).toBe('NASA');
     expect(reparsed.validItems[0]?.sourceLang).toBe('en');
+
+    // Hard delete removes row completely and records key in pendingDeletes
+    await vocabRepo.delete('en', 'NASA');
+    expect(await vocabRepo.list()).toHaveLength(0);
+    expect(await db.vocabulary.count()).toBe(0);
+    const ops = await vocabRepo.getPendingOps();
+    expect(ops.deletes).toContain('en:nasa');
+    expect(ops.adds['en:nasa']).toBeUndefined();
   });
 });
 

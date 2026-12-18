@@ -664,20 +664,19 @@ Supports standard Yomitan / Yomichan `.zip` dictionary & enrichment archives imp
 
 ### 9.1 `VocabularyItem` Model
 
-Vocabulary stores strictly minimal word records (headword + source language + sync metadata). Dictionary meanings, phonetics, and examples are looked up lazily on demand in whichever target language the user chooses on the Vocabulary page.
+Vocabulary stores strictly minimal word records (trimmed canonical headword + source language + `createdAt`). Dictionary meanings, phonetics, and examples are looked up lazily on demand in whichever target language the user chooses on the Vocabulary page. No soft deletion or tombstones are stored.
 
 ```typescript
-export interface VocabularyItem {
-  id: string;                        // deterministic natural key: `${sourceLang}:${normalizedTerm}`
-  term: string;                      // dictionary headword
-  normalizedTerm: string;            // lowercased EN / trimmed ZH / lemma JA
-  sourceLang: ConcreteLang;
-
-  // Sync & conflict-resolution metadata
+// Wire / OneDrive JSON format (schemaVersion: 1)
+export interface VocabularyWireItem {
+  term: string;                      // trimmed canonical dictionary headword (e.g. "apple", "NASA", "不是")
+  sourceLang: ConcreteLang;          // 'en' | 'zh-Hans' | 'ja'
   createdAt: number;                 // UTC epoch ms
-  updatedAt: number;                 // UTC epoch ms (strictly monotonic per device)
-  deletedAt: number | null;          // tombstone timestamp; null when active
-  deviceId: string;                  // stable random UUID generated per browser profile
+}
+
+// IndexedDB record (compound primary key [sourceLang+normalizedTerm])
+export interface VocabularyItem extends VocabularyWireItem {
+  normalizedTerm: string;            // lowercased EN / trimmed ZH & JA (IndexedDB PK only)
 }
 ```
 
@@ -688,7 +687,7 @@ All dictionary and enrichment tables are **100% provider-agnostic**; upstream fo
 ```typescript
 // Database: "GlossaDB", version 1 (provider-agnostic per-language tables + pack-scoped enrichments)
 {
-  vocabulary:       'id, [normalizedTerm+sourceLang], sourceLang, updatedAt, deletedAt',
+  vocabulary:       '[sourceLang+normalizedTerm], sourceLang, createdAt',
   dictionary_packs: 'packId, status, origin, category, [sourceLang+targetLang], priority',
   dict_en:          '++id, [packId+wordLower], packId, wordLower, lemma',
   dict_zh:          '++id, [packId+headword], packId, headword',
@@ -704,41 +703,23 @@ All dictionary and enrichment tables are **100% provider-agnostic**; upstream fo
 
 ### 9.3 Export & Import Formats
 
-- **JSON (Lossless):** Minimal `VocabularyItem[]` (`schemaVersion: 2`), supporting import of both v1 and v2 exports. Excludes all secrets.
+- **JSON (Lossless):** Minimal `VocabularyWireItem[]` (`schemaVersion: 1`, `{ term, sourceLang, createdAt }`). Excludes all secrets.
 - **CSV (Spreadsheet):** UTF-8 with BOM (`\uFEFF`), RFC-4180 escaped columns (`term, reading, source_lang, target_lang, definition, created_at`) with definitions resolved on demand in the chosen Target Language.
 - **Anki Export:** Generates clean UTF-8 TSV with Anki header directives (`#separator:tab`, `#html:false`, `#tags column:5`) resolving definitions for the chosen Target Language.
 
 ---
 
-## 10. Cross-Device Sync Architecture
+## 10. Two-Channel Cross-Device Sync Architecture
 
-### 10.1 `SyncProvider` Abstraction
+Glossa separates sync into two clean, independent channels:
 
-```typescript
-export interface SyncPayload {
-  schemaVersion: 1;
-  exportedAt: number;
-  deviceId: string;
-  items: VocabularyItem[];       // includes active items + active tombstones (< 90d old)
-  syncableSettings?: Partial<UserSettings>; // NEVER includes secrets!
-}
-
-export interface RemoteSyncSnapshot {
-  payload: SyncPayload | null;
-  etag?: string;                 // optimistic concurrency token
-  byteSize: number;
-}
-
-export interface SyncProvider {
-  readonly id: string;
-  readonly name: string;
-  readonly maxPayloadBytes: number | null; // null = virtually unlimited
-  readonly configSchema: ConfigFieldSchema[];
-  testConnection(ctx: ProviderContext): Promise<ProviderHealth>;
-  pull(ctx: ProviderContext, knownEtag?: string): Promise<RemoteSyncSnapshot | { notModified: true }>;
-  push(payload: SyncPayload, ctx: ProviderContext, expectedEtag?: string): Promise<{ etag?: string; byteSize: number }>;
-}
-```
+1. **Extension Settings → Edge / Chrome Account (`chrome.storage.sync`):**
+   - Non-secret preferences (`targetLang`, `defaultMode`, `triggerMode`, `theme`, `tonePalette`, `disabledDomains`, `disabledProviders`, `routingOverrides`, non-secret `providerConfigs`, and non-secret `sync` preferences) persist in `chrome.storage.sync` (mirrored to `chrome.storage.local`) and propagate live via `chrome.storage.onChanged`.
+   - OAuth tokens (`glossa_secrets`), offline dictionaries, and `lookup_cache` remain strictly local.
+2. **Vocabulary Wordbook → OneDrive App Folder (`OneDriveSyncProvider`):**
+   - Uses OAuth 2.0 Authorization Code + **PKCE (`S256`)** via `chrome.identity.launchWebAuthFlow` with least-privilege scope `Files.ReadWrite.AppFolder offline_access openid profile email`.
+   - Stores active-only `VocabularyWireItem[]` (`schemaVersion: 1`, `{ term, sourceLang, createdAt }`) in `Apps/Glossa/glossa-vocabulary.json`.
+   - Uses **Local Pending Ops (Delta Replay)** (`pendingAdds` / `pendingDeletes` in local `sync_meta`): true hard deletes everywhere, `If-None-Match` (`304`) conditional pulls, `If-Match` (`412`) optimistic conflict replay, and automatic refresh-token rotation + silent `prompt=none` renewal.
 
 ### 10.2 Deterministic Merge Engine (`src/sync/merge-engine.ts`)
 

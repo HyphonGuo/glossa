@@ -8,7 +8,13 @@ import {
   type ProviderMetaDTO,
   type RpcRequest,
 } from '../src/core/messaging';
-import { isSameBaseLang, toBaseLang, type ConcreteLang, type DictionaryEntry } from '../src/core/models';
+import {
+  isSameBaseLang,
+  toBaseLang,
+  vocabKey,
+  type ConcreteLang,
+  type DictionaryEntry,
+} from '../src/core/models';
 import { deinflectEn } from '../src/linguistics/deinflect-en';
 import { deinflectJa } from '../src/linguistics/deinflect-ja';
 import { LookupOrchestrator } from '../src/core/orchestrator';
@@ -20,6 +26,7 @@ import {
   getUserSettings,
   saveUserSettings,
   setProviderSecrets,
+  setSettingsAccountSyncEnabled,
 } from '../src/core/settings';
 import { DictionaryApiDevProvider } from '../src/providers/dictionary/dictionaryapi-dev';
 import { FreeDictionaryApiProvider } from '../src/providers/dictionary/freedictionaryapi';
@@ -448,6 +455,10 @@ export default defineBackground(() => {
         return updated;
       }
 
+      case 'SET_SETTINGS_ACCOUNT_SYNC':
+        await setSettingsAccountSyncEnabled(msg.enabled);
+        return syncManager.getStatus();
+
       case 'SET_PROVIDER_SECRETS':
         await setProviderSecrets(msg.providerId, msg.secrets);
         await cache.clearProvider(msg.providerId);
@@ -504,7 +515,7 @@ export default defineBackground(() => {
         return vocabRepo.upsert(msg.item);
 
       case 'VOCAB_DELETE':
-        await vocabRepo.softDelete(msg.id);
+        await vocabRepo.delete(msg.sourceLang, msg.term);
         return { ok: true };
 
       case 'VOCAB_EXPORT': {
@@ -566,7 +577,7 @@ export default defineBackground(() => {
             entry = cached?.[0];
           }
 
-          resolved[item.id] = formatEntryForExport(entry);
+          resolved[vocabKey(item)] = formatEntryForExport(entry);
         }
 
         if (msg.format === 'csv') return exportVocabularyCsv(items, targetLang, resolved);
@@ -652,8 +663,17 @@ export default defineBackground(() => {
       case 'SYNC_NOW':
         return syncManager.syncNow();
 
+      case 'SYNC_IF_STALE':
+        return syncManager.syncIfStale(msg.maxAgeMs);
+
       case 'SYNC_TEST':
         return syncManager.testConnection(msg.providerId);
+
+      case 'ONEDRIVE_SIGN_IN':
+        return syncManager.signInOneDrive(msg.clientId);
+
+      case 'ONEDRIVE_SIGN_OUT':
+        return syncManager.signOutOneDrive();
 
       case 'OPEN_VOCABULARY': {
         const url = chrome.runtime.getURL('vocabulary.html');

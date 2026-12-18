@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable, type Table } from 'dexie';
-import type { BaseLang, ProficiencyBadge, VocabularyItem } from '../core/models';
+import type { BaseLang, ConcreteLang, ProficiencyBadge, VocabularyItem } from '../core/models';
 
 export type OfflineDictPackId =
   | 'en-zh'
@@ -162,7 +162,7 @@ export interface SyncMetaRecord {
 }
 
 export class GlossaDB extends Dexie {
-  vocabulary!: EntityTable<VocabularyItem, 'id'>;
+  vocabulary!: Table<VocabularyItem, [ConcreteLang, string]>;
   dict_en!: Table<EnDictRecord, number>;
   dict_zh!: Table<ZhDictRecord, number>;
   dict_ja!: Table<JaDictRecord, number>;
@@ -177,8 +177,7 @@ export class GlossaDB extends Dexie {
   constructor(name = 'GlossaDB') {
     super(name);
     this.version(1).stores({
-      vocabulary:
-        'id, [normalizedTerm+sourceLang], sourceLang, updatedAt, deletedAt',
+      vocabulary: '[sourceLang+normalizedTerm], sourceLang, createdAt',
       dictionary_packs: 'packId, status, origin, category, [sourceLang+targetLang], priority',
       dict_en: '++id, [packId+wordLower], packId, wordLower, lemma',
       dict_zh: '++id, [packId+headword], packId, headword',

@@ -131,7 +131,11 @@ export function PopoverApp({
   const handleToggleSave = async () => {
     if (!canSave || !resp) return;
     if (resp.savedItem) {
-      await sendRpc({ type: 'VOCAB_DELETE', id: resp.savedItem.id });
+      await sendRpc({
+        type: 'VOCAB_DELETE',
+        sourceLang: resp.savedItem.sourceLang,
+        term: resp.savedItem.term,
+      });
       onSavedStateChange(undefined);
       return;
     }

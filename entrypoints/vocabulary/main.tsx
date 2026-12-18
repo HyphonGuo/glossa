@@ -1,10 +1,14 @@
+import { Menu as BaseMenu } from '@base-ui/react/menu';
 import {
   BookOpen,
   Check,
+  ChevronDown,
+  Cloud,
   Copy,
   Database,
   Download,
   Loader2,
+  RefreshCw,
   Search,
   Settings,
   Trash2,
@@ -14,11 +18,18 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../../src/ui/styles/extension-pages.css';
 import {
-  LOOKUP_PORT_NAME,
+  createResilientLookupPort,
   sendRpc,
-  type PortServerMessage,
+  type ResilientLookupPort,
+  type SyncStatusDTO,
 } from '../../src/core/messaging';
-import type { ConcreteLang, DictionaryEntry, LookupResponse, VocabularyItem } from '../../src/core/models';
+import {
+  vocabKey,
+  type ConcreteLang,
+  type DictionaryEntry,
+  type LookupResponse,
+  type VocabularyItem,
+} from '../../src/core/models';
 import { DEFAULT_USER_SETTINGS, type UserSettings } from '../../src/core/settings';
 import { EntryView } from '../../src/ui/components/EntryView';
 import { useResolvedDarkMode } from '../../src/ui/lib/theme';
@@ -69,8 +80,29 @@ function formatSavedDate(ts: number): string {
   }
 }
 
+function formatSyncTooltip(status: SyncStatusDTO | null): string {
+  if (!status || status.providerId !== 'onedrive' || !status.onedrive.connected) {
+    return 'Configure OneDrive vocabulary sync in Settings';
+  }
+  if (status.syncing) return 'Syncing with OneDrive…';
+  if (status.needsReconnect) return 'OneDrive session expired — click to reconnect in Settings';
+  if (status.lastError) return `Sync error: ${status.lastError}`;
+  if (status.lastSyncedAt) {
+    const formatted = new Date(status.lastSyncedAt).toLocaleString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+    return `Sync now (last synced ${formatted})`;
+  }
+  return 'Sync with OneDrive now';
+}
+
 function VocabularyPage() {
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_USER_SETTINGS);
+  const [syncStatus, setSyncStatus] = useState<SyncStatusDTO | null>(null);
   const [items, setItems] = useState<VocabularyItem[]>([]);
   const [search, setSearch] = useState('');
   const [langFilter, setLangFilter] = useState<'all' | ConcreteLang>('all');
@@ -79,7 +111,7 @@ function VocabularyPage() {
   );
   const userPickedTargetRef = useRef(false);
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailResponse, setDetailResponse] = useState<LookupResponse | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
@@ -89,7 +121,7 @@ function VocabularyPage() {
   const [copiedNotice, setCopiedNotice] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const portRef = useRef<chrome.runtime.Port | null>(null);
+  const portRef = useRef<ResilientLookupPort | null>(null);
   const activeReqIdRef = useRef('');
   const activeCacheKeyRef = useRef('');
   const sessionCacheRef = useRef(new Map<string, LookupResponse>());
@@ -97,56 +129,85 @@ function VocabularyPage() {
   useResolvedDarkMode(settings.theme, true);
 
   const refresh = async () => {
-    const [s, v] = await Promise.all([
+    const [s, v, st] = await Promise.all([
       sendRpc({ type: 'GET_SETTINGS' }),
       sendRpc({ type: 'VOCAB_LIST' }),
+      sendRpc({ type: 'SYNC_STATUS' }).catch(() => null),
     ]);
     setSettings(s);
     setItems(v);
+    if (st) setSyncStatus(st);
     if (!userPickedTargetRef.current) {
       setDisplayTargetLang(s.targetLang);
     }
   };
 
   useEffect(() => {
-    void refresh();
+    void refresh().then(() => {
+      // Stale-while-revalidate background OneDrive pull on page open
+      void sendRpc({ type: 'SYNC_IF_STALE', maxAgeMs: 60_000 })
+        .then((res) => {
+          setSyncStatus(res.status);
+          if (res.changed) void refresh();
+        })
+        .catch(() => {});
+    });
   }, []);
 
-  // Connect persistent lookup port for lazy detail resolution & partial audio enrichment
-  useEffect(() => {
-    if (typeof chrome === 'undefined' || !chrome.runtime?.connect) return;
-    const port = chrome.runtime.connect({ name: LOOKUP_PORT_NAME });
-    port.onMessage.addListener((rawMsg: unknown) => {
-      const msg = rawMsg as PortServerMessage;
-      if (msg.requestId !== activeReqIdRef.current) return;
+  const handleManualSync = async () => {
+    if (!syncStatus || syncStatus.providerId !== 'onedrive' || !syncStatus.onedrive.connected || syncStatus.needsReconnect) {
+      void sendRpc({ type: 'OPEN_SETTINGS', tab: 'sync' });
+      return;
+    }
+    setSyncStatus((prev) => (prev ? { ...prev, syncing: true } : prev));
+    try {
+      const nextStatus = await sendRpc({ type: 'SYNC_NOW' });
+      setSyncStatus(nextStatus);
+      await refresh();
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Vocabulary sync failed');
+      const latest = await sendRpc({ type: 'SYNC_STATUS' }).catch(() => null);
+      if (latest) setSyncStatus(latest);
+    }
+  };
 
-      if (msg.type === 'LOOKUP_PARTIAL') {
-        setDetailResponse((prev) => {
-          if (!prev) return null;
-          const merged: LookupResponse = {
-            ...prev,
-            dictionaryEntries: msg.response.dictionaryEntries ?? prev.dictionaryEntries,
-          };
+  // Auto-reconnecting lookup port so MV3 Service Worker sleep never throws disconnected-port errors
+  useEffect(() => {
+    const client = createResilientLookupPort(
+      (msg) => {
+        if (msg.requestId !== activeReqIdRef.current) return;
+        if (msg.type === 'LOOKUP_PARTIAL') {
+          setDetailResponse((prev) => {
+            if (!prev) return null;
+            const merged: LookupResponse = {
+              ...prev,
+              dictionaryEntries: msg.response.dictionaryEntries ?? prev.dictionaryEntries,
+            };
+            if (activeCacheKeyRef.current) {
+              sessionCacheRef.current.set(activeCacheKeyRef.current, merged);
+            }
+            return merged;
+          });
+        } else if (msg.type === 'LOOKUP_COMPLETE') {
+          setDetailLoading(false);
+          setDetailResponse(msg.response);
+          setDetailError(null);
           if (activeCacheKeyRef.current) {
-            sessionCacheRef.current.set(activeCacheKeyRef.current, merged);
+            sessionCacheRef.current.set(activeCacheKeyRef.current, msg.response);
           }
-          return merged;
-        });
-      } else if (msg.type === 'LOOKUP_COMPLETE') {
-        setDetailLoading(false);
-        setDetailResponse(msg.response);
-        setDetailError(null);
-        if (activeCacheKeyRef.current) {
-          sessionCacheRef.current.set(activeCacheKeyRef.current, msg.response);
+        } else if (msg.type === 'LOOKUP_ERROR') {
+          setDetailLoading(false);
+          setDetailError(msg.message);
         }
-      } else if (msg.type === 'LOOKUP_ERROR') {
+      },
+      (errMessage) => {
         setDetailLoading(false);
-        setDetailError(msg.message);
-      }
-    });
-    portRef.current = port;
+        setDetailError(errMessage);
+      },
+    );
+    portRef.current = client;
     return () => {
-      port.disconnect();
+      client.disconnect();
       portRef.current = null;
     };
   }, []);
@@ -168,22 +229,23 @@ function VocabularyPage() {
   // Keep a valid selection whenever the filtered list changes
   useEffect(() => {
     if (filtered.length === 0) {
-      setSelectedId(null);
+      setSelectedKey(null);
       return;
     }
-    if (!selectedId || !filtered.some((i) => i.id === selectedId)) {
-      setSelectedId(filtered[0]!.id);
+    if (!selectedKey || !filtered.some((i) => vocabKey(i) === selectedKey)) {
+      setSelectedKey(vocabKey(filtered[0]!));
     }
-  }, [filtered, selectedId]);
+  }, [filtered, selectedKey]);
 
   const selectedItem = useMemo(
-    () => filtered.find((i) => i.id === selectedId) ?? null,
-    [filtered, selectedId],
+    () => filtered.find((i) => vocabKey(i) === selectedKey) ?? null,
+    [filtered, selectedKey],
   );
+  const selectedItemKey = selectedItem ? vocabKey(selectedItem) : null;
 
   // Lazy full dictionary lookup for the selected word in the chosen Target Language
   useEffect(() => {
-    if (!selectedItem) {
+    if (!selectedItem || !selectedItemKey) {
       activeReqIdRef.current = '';
       activeCacheKeyRef.current = '';
       setDetailLoading(false);
@@ -192,7 +254,7 @@ function VocabularyPage() {
       return;
     }
 
-    const cacheKey = `${selectedItem.id}::${displayTargetLang}`;
+    const cacheKey = `${selectedItemKey}::${displayTargetLang}`;
     activeCacheKeyRef.current = cacheKey;
 
     const cached = sessionCacheRef.current.get(cacheKey);
@@ -222,14 +284,15 @@ function VocabularyPage() {
         modeOverride: 'dictionary',
       },
     });
-  }, [selectedItem?.id, selectedItem?.term, selectedItem?.sourceLang, displayTargetLang]);
+  }, [selectedItemKey, selectedItem?.term, selectedItem?.sourceLang, displayTargetLang]);
 
-  const handleDeleteWord = async (id: string) => {
-    const idx = filtered.findIndex((i) => i.id === id);
-    await sendRpc({ type: 'VOCAB_DELETE', id });
-    if (selectedId === id) {
-      const nextFallback = filtered[idx + 1]?.id ?? filtered[idx - 1]?.id ?? null;
-      setSelectedId(nextFallback);
+  const handleDeleteWord = async (item: VocabularyItem) => {
+    const key = vocabKey(item);
+    const idx = filtered.findIndex((i) => vocabKey(i) === key);
+    await sendRpc({ type: 'VOCAB_DELETE', sourceLang: item.sourceLang, term: item.term });
+    if (selectedKey === key) {
+      const nextFallback = filtered[idx + 1] ?? filtered[idx - 1];
+      setSelectedKey(nextFallback ? vocabKey(nextFallback) : null);
     }
     await refresh();
   };
@@ -339,43 +402,7 @@ function VocabularyPage() {
             />
           </div>
 
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={items.length === 0 || exportingFormat !== null}
-            onClick={() => void handleExport('json')}
-          >
-            <Download className="h-3.5 w-3.5" />
-            JSON
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={items.length === 0 || exportingFormat !== null}
-            onClick={() => void handleExport('csv')}
-            title={`Export CSV with ${LANG_DISPLAY_NAMES[displayTargetLang]} definitions`}
-          >
-            {exportingFormat === 'csv' ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Download className="h-3.5 w-3.5" />
-            )}
-            CSV
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={items.length === 0 || exportingFormat !== null}
-            onClick={() => void handleExport('anki')}
-            title={`Export Anki TSV with ${LANG_DISPLAY_NAMES[displayTargetLang]} definitions`}
-          >
-            {exportingFormat === 'anki' ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Download className="h-3.5 w-3.5" />
-            )}
-            Anki TSV
-          </Button>
+          {/* Grouped Import / Export controls */}
           <input
             ref={fileInputRef}
             type="file"
@@ -383,10 +410,96 @@ function VocabularyPage() {
             onChange={handleImportJson}
             className="hidden"
           />
-          <Button variant="soft" size="sm" onClick={() => fileInputRef.current?.click()}>
-            <Upload className="h-3.5 w-3.5" />
-            Import
-          </Button>
+          <div className="inline-flex h-8 items-center rounded-lg bg-[var(--gl-surface)] p-0.5 shadow-2xs ring-1 ring-[var(--gl-border)]">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-[var(--gl-fg)] transition-colors hover:bg-[var(--gl-surface-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--gl-primary)]"
+            >
+              <Upload className="h-3.5 w-3.5 text-[var(--gl-primary)]" />
+              <span>Import</span>
+            </button>
+
+            <span className="h-4 w-px bg-[var(--gl-border)]" aria-hidden="true" />
+
+            <BaseMenu.Root>
+              <BaseMenu.Trigger
+                disabled={items.length === 0 || exportingFormat !== null}
+                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md px-2.5 text-xs font-medium text-[var(--gl-fg)] transition-colors hover:bg-[var(--gl-surface-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--gl-primary)] disabled:pointer-events-none disabled:opacity-45"
+              >
+                {exportingFormat !== null ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--gl-primary)]" />
+                ) : (
+                  <Download className="h-3.5 w-3.5 text-[var(--gl-primary)]" />
+                )}
+                <span>Export</span>
+                <ChevronDown className="h-3 w-3 text-[var(--gl-fg-muted)]" />
+              </BaseMenu.Trigger>
+              <BaseMenu.Portal>
+                <BaseMenu.Positioner side="bottom" align="end" sideOffset={6} className="z-50 outline-none">
+                  <BaseMenu.Popup
+                    style={{ boxShadow: 'var(--gl-shadow-menu)' }}
+                    className="min-w-[180px] overflow-hidden rounded-xl bg-[var(--gl-surface)] p-1 text-xs text-[var(--gl-fg)] outline-none"
+                  >
+                    <BaseMenu.Item
+                      onClick={() => void handleExport('json')}
+                      className="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 font-medium outline-none select-none transition-colors data-[highlighted]:bg-[var(--gl-primary-soft)] data-[highlighted]:text-[var(--gl-primary)]"
+                    >
+                      <span>JSON Backup</span>
+                      <span className="font-mono text-[10px] text-[var(--gl-fg-muted)]">.json</span>
+                    </BaseMenu.Item>
+                    <BaseMenu.Item
+                      onClick={() => void handleExport('csv')}
+                      className="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 font-medium outline-none select-none transition-colors data-[highlighted]:bg-[var(--gl-primary-soft)] data-[highlighted]:text-[var(--gl-primary)]"
+                    >
+                      <span>Spreadsheet ({LANG_DISPLAY_NAMES[displayTargetLang]})</span>
+                      <span className="font-mono text-[10px] text-[var(--gl-fg-muted)]">.csv</span>
+                    </BaseMenu.Item>
+                    <BaseMenu.Item
+                      onClick={() => void handleExport('anki')}
+                      className="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 font-medium outline-none select-none transition-colors data-[highlighted]:bg-[var(--gl-primary-soft)] data-[highlighted]:text-[var(--gl-primary)]"
+                    >
+                      <span>Anki Deck ({LANG_DISPLAY_NAMES[displayTargetLang]})</span>
+                      <span className="font-mono text-[10px] text-[var(--gl-fg-muted)]">.tsv</span>
+                    </BaseMenu.Item>
+                  </BaseMenu.Popup>
+                </BaseMenu.Positioner>
+              </BaseMenu.Portal>
+            </BaseMenu.Root>
+          </div>
+
+          {/* OneDrive Sync status / trigger button */}
+          {(() => {
+            const oneDriveActive =
+              syncStatus?.providerId === 'onedrive' && Boolean(syncStatus.onedrive.connected);
+            const hasSyncIssue = Boolean(syncStatus?.needsReconnect || syncStatus?.lastError);
+            return (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={Boolean(syncStatus?.syncing)}
+                onClick={() => void handleManualSync()}
+                title={formatSyncTooltip(syncStatus)}
+                className="relative"
+              >
+                {syncStatus?.syncing ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin text-[var(--gl-primary)]" />
+                ) : oneDriveActive ? (
+                  <RefreshCw className="h-3.5 w-3.5 text-[var(--gl-primary)]" />
+                ) : (
+                  <Cloud className="h-3.5 w-3.5 text-[var(--gl-fg-muted)]" />
+                )}
+                <span>Sync</span>
+                {oneDriveActive && hasSyncIssue && (
+                  <span
+                    className="h-1.5 w-1.5 rounded-full bg-[var(--gl-warning)]"
+                    aria-hidden="true"
+                  />
+                )}
+              </Button>
+            );
+          })()}
+
           <Button
             variant="primary"
             size="sm"
@@ -456,13 +569,14 @@ function VocabularyPage() {
               className="glossa-scroll flex-1 space-y-1 overflow-y-auto p-2"
             >
               {filtered.map((item) => {
-                const active = item.id === selectedId;
+                const key = vocabKey(item);
+                const active = key === selectedKey;
                 return (
                   <div
-                    key={item.id}
+                    key={key}
                     role="option"
                     aria-selected={active}
-                    onClick={() => setSelectedId(item.id)}
+                    onClick={() => setSelectedKey(key)}
                     className={`group flex cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2.5 transition-colors ${
                       active
                         ? 'bg-[var(--gl-primary-soft)] ring-1 ring-inset ring-[var(--gl-primary-border)]'
@@ -488,7 +602,7 @@ function VocabularyPage() {
                       aria-label={`Remove ${item.term}`}
                       onClick={(e) => {
                         e.stopPropagation();
-                        void handleDeleteWord(item.id);
+                        void handleDeleteWord(item);
                       }}
                       className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-[var(--gl-fg-muted)] opacity-0 transition-all group-hover:opacity-100 hover:bg-[var(--gl-danger-soft)] hover:text-[var(--gl-danger)] focus:opacity-100 focus:outline-none"
                     >
@@ -556,7 +670,7 @@ function VocabularyPage() {
                   <Button
                     variant="danger"
                     size="xs"
-                    onClick={() => void handleDeleteWord(selectedItem.id)}
+                    onClick={() => void handleDeleteWord(selectedItem)}
                     title={`Remove "${selectedItem.term}"`}
                   >
                     <Trash2 className="h-3.5 w-3.5" />

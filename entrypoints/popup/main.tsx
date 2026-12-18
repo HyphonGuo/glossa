@@ -7,10 +7,10 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../../src/ui/styles/extension-pages.css';
 import {
-  LOOKUP_PORT_NAME,
+  createResilientLookupPort,
   PENDING_POPUP_LOOKUP_KEY,
   sendRpc,
-  type PortServerMessage,
+  type ResilientLookupPort,
 } from '../../src/core/messaging';
 import {
   type ConcreteLang,
@@ -37,35 +37,39 @@ function PopupApp() {
   const [copiedNotice, setCopiedNotice] = useState(false);
   const [activeDomain, setActiveDomain] = useState<string | null>(null);
 
-  const portRef = useRef<chrome.runtime.Port | null>(null);
+  const portRef = useRef<ResilientLookupPort | null>(null);
   const reqIdRef = useRef('');
   useResolvedDarkMode(settings.theme, true);
 
   useEffect(() => {
-    const port = chrome.runtime.connect({ name: LOOKUP_PORT_NAME });
-    port.onMessage.addListener((rawMsg: unknown) => {
-      const msg = rawMsg as PortServerMessage;
-      if (msg.requestId !== reqIdRef.current) return;
-      if (msg.type === 'LOOKUP_PARTIAL') {
-        setResponse((prev) =>
-          prev
-            ? {
-                ...prev,
-                dictionaryEntries: msg.response.dictionaryEntries ?? prev.dictionaryEntries,
-                translation: msg.response.translation ?? prev.translation,
-              }
-            : null,
-        );
-      } else if (msg.type === 'LOOKUP_COMPLETE') {
+    const client = createResilientLookupPort(
+      (msg) => {
+        if (msg.requestId !== reqIdRef.current) return;
+        if (msg.type === 'LOOKUP_PARTIAL') {
+          setResponse((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  dictionaryEntries: msg.response.dictionaryEntries ?? prev.dictionaryEntries,
+                  translation: msg.response.translation ?? prev.translation,
+                }
+              : null,
+          );
+        } else if (msg.type === 'LOOKUP_COMPLETE') {
+          setLoading(false);
+          setResponse(msg.response);
+          setError(null);
+        } else if (msg.type === 'LOOKUP_ERROR') {
+          setLoading(false);
+          setError(msg.message);
+        }
+      },
+      (errMessage) => {
         setLoading(false);
-        setResponse(msg.response);
-        setError(null);
-      } else if (msg.type === 'LOOKUP_ERROR') {
-        setLoading(false);
-        setError(msg.message);
-      }
-    });
-    portRef.current = port;
+        setError(errMessage);
+      },
+    );
+    portRef.current = client;
 
     const params = new URLSearchParams(window.location.search);
     const urlQuery = (params.get('q') ?? '').trim();
@@ -109,7 +113,7 @@ function PopupApp() {
         reqIdRef.current = reqId;
         setLoading(true);
         setError(null);
-        port.postMessage({
+        client.postMessage({
           type: 'LOOKUP_START',
           requestId: reqId,
           payload: {
@@ -140,7 +144,10 @@ function PopupApp() {
       });
     }
 
-    return () => port.disconnect();
+    return () => {
+      client.disconnect();
+      portRef.current = null;
+    };
   }, []);
 
   const activeSourceLang: ConcreteLang | null = tempSourceLang ?? response?.sourceLang ?? null;
@@ -240,7 +247,11 @@ function PopupApp() {
   const handleToggleSave = async () => {
     if (!response || response.mode !== 'dictionary' || response.dictionaryEntries.length === 0) return;
     if (response.savedItem) {
-      await sendRpc({ type: 'VOCAB_DELETE', id: response.savedItem.id });
+      await sendRpc({
+        type: 'VOCAB_DELETE',
+        sourceLang: response.savedItem.sourceLang,
+        term: response.savedItem.term,
+      });
       setResponse({ ...response, savedItem: undefined });
       return;
     }

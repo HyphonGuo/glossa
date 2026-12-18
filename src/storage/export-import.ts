@@ -1,10 +1,16 @@
-import type { ConcreteLang, DictionaryEntry, VocabularyItem } from '../core/models';
+import {
+  vocabKey,
+  type ConcreteLang,
+  type DictionaryEntry,
+  type VocabularyItem,
+  type VocabularyWireItem,
+} from '../core/models';
 import { formatPosForSourceLang } from '../linguistics/pos';
 
 export interface GlossaExportEnvelope {
-  schemaVersion: 2;
+  schemaVersion: 1;
   exportedAt: string;
-  items: VocabularyItem[];
+  items: VocabularyWireItem[];
 }
 
 export interface ResolvedExportEntry {
@@ -29,11 +35,14 @@ export function exportVocabularyJson(items: VocabularyItem[]): {
   mimeType: string;
   content: string;
 } {
-  const active = items.filter((i) => i.deletedAt === null);
   const envelope: GlossaExportEnvelope = {
-    schemaVersion: 2,
+    schemaVersion: 1,
     exportedAt: new Date().toISOString(),
-    items: active,
+    items: items.map((i) => ({
+      term: i.term,
+      sourceLang: i.sourceLang,
+      createdAt: i.createdAt,
+    })),
   };
   return {
     filename: `glossa-vocabulary-${dateStamp()}.json`,
@@ -59,11 +68,10 @@ export function exportVocabularyCsv(
   mimeType: string;
   content: string;
 } {
-  const active = items.filter((i) => i.deletedAt === null);
   const header = ['term', 'reading', 'source_lang', 'target_lang', 'definition', 'created_at'];
 
-  const rows = active.map((i) => {
-    const meta = resolved[i.id];
+  const rows = items.map((i) => {
+    const meta = resolved[vocabKey(i)];
     return [
       i.term,
       meta?.reading ?? '',
@@ -96,11 +104,10 @@ export function exportVocabularyAnkiTsv(
   mimeType: string;
   content: string;
 } {
-  const active = items.filter((i) => i.deletedAt === null);
   const directives = ['#separator:tab', '#html:false', '#tags column:5'];
 
-  const rows = active.map((i) => {
-    const meta = resolved[i.id];
+  const rows = items.map((i) => {
+    const meta = resolved[vocabKey(i)];
     const ankiTags = `glossa ${i.sourceLang}`;
     return [
       i.term,

@@ -1,11 +1,10 @@
-import type { VocabularyItem } from '../core/models';
+import type { VocabularyWireItem } from '../core/models';
 import type { ConfigFieldSchema, ProviderContext, ProviderHealth } from '../core/provider-types';
 
 export interface SyncPayload {
   schemaVersion: 1;
   exportedAt: number;
-  deviceId: string;
-  items: VocabularyItem[];
+  items: VocabularyWireItem[];
 }
 
 export interface RemoteSyncSnapshot {
@@ -23,14 +22,10 @@ export class SyncConflictError extends Error {
   }
 }
 
-export class SyncQuotaError extends Error {
-  constructor(
-    public readonly neededBytes: number,
-    public readonly maxBytes: number,
-    message?: string,
-  ) {
-    super(message ?? `Sync payload (${neededBytes}B) exceeds limit (${maxBytes}B)`);
-    this.name = 'SyncQuotaError';
+export class SyncAuthRequiredError extends Error {
+  constructor(message = 'OneDrive session expired — please reconnect your Microsoft account.') {
+    super(message);
+    this.name = 'SyncAuthRequiredError';
   }
 }
 

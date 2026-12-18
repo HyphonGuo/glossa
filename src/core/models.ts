@@ -138,17 +138,25 @@ export interface TranslationResult {
   fetchedAt: number;
 }
 
-export interface VocabularyItem {
-  /** Deterministic natural key: `${sourceLang}:${normalizedTerm}` */
-  id: string;
+export interface VocabularyWireItem {
   term: string;
-  normalizedTerm: string;
   sourceLang: ConcreteLang;
-
   createdAt: number;
-  updatedAt: number;
-  deletedAt: number | null;
-  deviceId: string;
+}
+
+export interface VocabularyItem extends VocabularyWireItem {
+  /** Case-insensitive lookup key (`term.toLowerCase()` for EN, `term` for ZH/JA); stored in IndexedDB PK only */
+  normalizedTerm: string;
+}
+
+export function normalizeVocabTerm(term: string, lang: ConcreteLang): string {
+  const trimmed = term.trim();
+  return lang === 'en' ? trimmed.toLowerCase() : trimmed;
+}
+
+/** Calculated natural key (`${sourceLang}:${normalizedTerm}`) used strictly in memory. */
+export function vocabKey(item: Pick<VocabularyWireItem, 'sourceLang' | 'term'>): string {
+  return `${item.sourceLang}:${normalizeVocabTerm(item.term, item.sourceLang)}`;
 }
 
 export interface LookupRequest {
