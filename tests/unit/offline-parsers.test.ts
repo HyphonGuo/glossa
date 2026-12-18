@@ -39,10 +39,12 @@ describe('Offline Dictionary Catalog & Standardized Parsers (All 9 Pairs + 3 Enr
     for (const item of OFFLINE_PACK_CATALOG) {
       expect(item.downloadUrls.length).toBeGreaterThan(0);
       expect(item.permissionOrigins.length).toBeGreaterThan(0);
+      expect(item.sourceUrl).toMatch(/^https:\/\//);
+      expect(item.licenseUrl).toMatch(/^https:\/\//);
     }
   });
 
-  it('1. parses ECDICT CSV rows into standardized EnDictRecord with badges, IPA & inflection forms', () => {
+  it('1. parses ECDICT CSV rows into standardized EnDictRecord with IPA & inflection forms (omitting word tags)', () => {
     const header = parseEcdictCsvRow('word,phonetic,definition,translation,pos,collins,oxford,tag,bnc,frq,exchange');
     expect(header).toBeNull();
 
@@ -52,8 +54,7 @@ describe('Offline Dictionary Catalog & Standardized Parsers (All 9 Pairs + 3 Enr
     expect(row).not.toBeNull();
     expect(row?.packId).toBe('en-zh');
     expect(row?.ipa).toEqual([{ text: '/rʌn/' }]);
-    expect(row?.badges?.some((b) => b.scale === 'oxford')).toBe(true);
-    expect(row?.badges?.some((b) => b.scale === 'collins')).toBe(true);
+    expect('badges' in (row ?? {})).toBe(false);
     expect(row?.inflectionForms?.some((f) => f.form === 'ran')).toBe(true);
     expect(row?.senses).toHaveLength(2);
     expect(row?.senses[0]?.pos).toBe('verb');
@@ -222,7 +223,6 @@ describe('Offline Dictionary Catalog & Standardized Parsers (All 9 Pairs + 3 Enr
       expression: '食べる',
       reading: 'たべる',
       grammarTags: ['v1'],
-      badges: [{ scale: 'common', label: 'Common' }],
     });
     expect(jaEn[0]?.senses[0]?.glosses).toEqual(['to eat']);
     expect(jaEn[0]?.senses[0]?.examples?.[0]?.source).toBe('リンゴを食べる。');
@@ -320,10 +320,8 @@ describe('Offline Dictionary Catalog & Standardized Parsers (All 9 Pairs + 3 Enr
         onyomi: ['ガク'],
         kunyomi: ['まな.ぶ'],
         meanings: ['study', 'learning'],
-        jlpt: 4,
         grade: 1,
         strokeCount: 8,
-        frequencyRank: 63,
       },
     ]);
 

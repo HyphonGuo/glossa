@@ -215,7 +215,6 @@ export class MoedictProvider implements DictionaryProvider {
       targetLang,
       mode: 'monolingual',
       phonetics,
-      badges: [],
       senses,
       providerId: this.id,
       providerLabel: label,

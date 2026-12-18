@@ -139,7 +139,6 @@ export class FreeDictionaryApiProvider implements DictionaryProvider {
           mode: req.sourceLang === 'en' ? 'monolingual' : 'bilingual',
           phonetics,
           inflection: q.inflection,
-          badges: [],
           senses,
           providerId: this.id,
           providerLabel: this.name,

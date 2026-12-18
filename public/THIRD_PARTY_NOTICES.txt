@@ -1,0 +1,118 @@
+Glossa — Third-Party Dictionary Data Licenses & Notices
+=======================================================
+
+Glossa ships with compact starter dictionary files (`packs/ecdict-core.jsonl.gz` and
+`packs/cedict-full.jsonl.gz`) and lets users download full open-licensed dictionary
+packs directly from upstream sources into their browser's local IndexedDB.
+
+The extension's application code is separate from these lexical datasets. Each dataset
+remains subject to its respective upstream license below.
+
+-------------------------------------------------------------------------------
+1. BUNDLED STARTER PACKS (Included in the extension archive)
+-------------------------------------------------------------------------------
+
+1.1 ECDICT (`packs/ecdict-core.jsonl.gz`)
+  Source:   skywind3000/ECDICT — https://github.com/skywind3000/ECDICT
+  License:  MIT License — https://github.com/skywind3000/ECDICT/blob/master/LICENSE
+  Changes:  Starter subset formatted as gzipped JSONL for IndexedDB hydration.
+
+  MIT License
+  Copyright (c) skywind3000 / Linwei
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+1.2 CC-CEDICT (`packs/cedict-full.jsonl.gz`)
+  Source:   MDBG CC-CEDICT — https://www.mdbg.net/chinese/dictionary?page=cc-cedict
+  License:  Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+            https://creativecommons.org/licenses/by-sa/4.0/
+  Changes:  Starter subset reformatted as gzipped JSONL for IndexedDB hydration.
+            In accordance with CC BY-SA 4.0, `packs/cedict-full.jsonl.gz` is
+            distributed under CC BY-SA 4.0.
+
+-------------------------------------------------------------------------------
+2. ON-DEMAND OFFLINE DICTIONARY & ENRICHMENT PACKS
+   (Downloaded directly from upstream by the user into local IndexedDB)
+-------------------------------------------------------------------------------
+
+2.1 JMdict & KANJIDIC2 (via yomidevs/jmdict-yomitan)
+  Source:   Electronic Dictionary Research and Development Group (EDRDG)
+            https://www.edrdg.org/
+            Packaged by yomidevs: https://github.com/yomidevs/jmdict-yomitan
+  License:  Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+            https://creativecommons.org/licenses/by-sa/4.0/
+            EDRDG General Dictionary Licence Statement:
+            https://www.edrdg.org/edrdg/licence.html
+  Notice:   Glossa can download and display the JMdict and KANJIDIC2 dictionary
+            files. These files are the property of the Electronic Dictionary
+            Research and Development Group, and are used in conformance with the
+            Group's licence.
+
+2.2 Open English WordNet 2026
+  Source:   Open English WordNet — https://en-word.net/
+            https://github.com/globalwordnet/english-wordnet
+  License:  Creative Commons Attribution 4.0 International (CC BY 4.0)
+            https://creativecommons.org/licenses/by/4.0/
+  Notice:   Open English WordNet 2026 Copyright 2026 by the Open English WordNet team.
+
+2.3 EJDict-hand
+  Source:   kujirahand/EJDict — https://github.com/kujirahand/EJDict
+  License:  Creative Commons CC0 1.0 Universal (Public Domain Dedication)
+            https://creativecommons.org/publicdomain/zero/1.0/
+
+2.4 Wiktionary & Kaikki (wiktextract / kaikki-to-yomitan)
+  Source:   Wiktionary contributors — https://www.wiktionary.org/
+            Structured extracts by Kaikki.org — https://kaikki.org/
+            Yomitan packaging by yomidevs — https://github.com/yomidevs/kaikki-to-yomitan
+  License:  Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+            https://creativecommons.org/licenses/by-sa/4.0/
+
+2.5 Kanjium Pitch Accents
+  Source:   Kanjium — https://github.com/mifunetoshiro/kanjium
+  License:  Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+            https://creativecommons.org/licenses/by-sa/4.0/
+  Notice:   The pitch accent notation and related additions to EDICT/KANJIDIC were
+            provided by Uros O. through the free Kanjium database.
+
+2.6 Moedict / Revised Mandarin Chinese Dictionary (重編國語辭典修訂本)
+  Source:   Ministry of Education, R.O.C. (中華民國教育部 / 國家教育研究院)
+            https://language.moe.gov.tw/001/Upload/Files/site_content/M0001/respub/index.html
+            JSON mirror by g0v/moedict-data — https://github.com/g0v/moedict-data
+  License:  Dictionary text: Creative Commons Attribution-NoDerivatives 3.0 Taiwan
+            (CC BY-ND 3.0 TW) — https://creativecommons.org/licenses/by-nd/3.0/tw/
+            g0v JSON structural conversion: CC0 1.0 Universal.
+  Notice:   Glossa does not bundle or redistribute Moedict data. If enabled by the
+            user, Glossa fetches the upstream JSON file directly to the user's
+            browser and converts/indexes it strictly locally for private display.
+
+-------------------------------------------------------------------------------
+3. ONLINE LOOKUP & TRANSLATION FALLBACK PROVIDERS
+-------------------------------------------------------------------------------
+
+When offline packs do not match a query, Glossa may query free public web APIs
+(configured and toggleable in Settings -> Providers):
+  - DictionaryAPI (https://dictionaryapi.dev/)
+  - FreeDictionaryAPI (https://freedictionaryapi.com/)
+  - Moedict API (https://www.moedict.tw/)
+  - Jotoba (https://jotoba.de/)
+  - Jisho (https://jisho.org/)
+  - Wiktionary REST/MediaWiki API (https://www.wiktionary.org/)
+  - MyMemory Translation API (https://mymemory.translated.net/)
+
+No upstream licensor or API provider endorses Glossa.

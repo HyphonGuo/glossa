@@ -55,25 +55,6 @@ export interface InflectionInfo {
   rulesMask?: number;
 }
 
-export interface ProficiencyBadge {
-  scale:
-    | 'oxford'
-    | 'collins'
-    | 'cet4'
-    | 'cet6'
-    | 'ielts'
-    | 'toefl'
-    | 'gre'
-    | 'gaokao'
-    | 'zhongkao'
-    | 'jlpt'
-    | 'hsk'
-    | 'common'
-    | 'freq';
-  label: string;
-  rank?: number;
-}
-
 export interface ExampleSentence {
   source: string;
   translation?: string;
@@ -93,7 +74,6 @@ export interface Sense {
 export interface KanjiSummary {
   literal: string;
   meanings: string[];
-  jlpt?: number;
   grade?: number;
   strokeCount?: number;
   onyomi: string[];
@@ -111,7 +91,6 @@ export interface DictionaryEntry {
   phonetics: Phonetic[];
   inflection?: InflectionInfo;
   inflectionForms?: Array<{ label: string; form: string }>;
-  badges: ProficiencyBadge[];
   senses: Sense[];
   kanji?: KanjiSummary[];
   providerId: string;

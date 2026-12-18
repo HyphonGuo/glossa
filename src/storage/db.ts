@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable, type Table } from 'dexie';
-import type { BaseLang, ConcreteLang, ProficiencyBadge, VocabularyItem } from '../core/models';
+import type { BaseLang, ConcreteLang, VocabularyItem } from '../core/models';
 
 export type OfflineDictPackId =
   | 'en-zh'
@@ -41,7 +41,6 @@ export interface EnDictRecord {
   lemma?: string;
   inflectionTags?: string[];
   inflectionForms?: Array<{ label: string; form: string }>;
-  badges?: ProficiencyBadge[];
   rank?: number;
   senses: StandardizedSense[];
 }
@@ -55,7 +54,6 @@ export interface ZhDictRecord {
   targetLang: BaseLang;
   headword: string;
   pinyin?: string;
-  badges?: ProficiencyBadge[];
   rank?: number;
   senses: StandardizedSense[];
 }
@@ -70,7 +68,6 @@ export interface JaDictRecord {
   expression: string;
   reading: string;
   grammarTags?: string[];
-  badges?: ProficiencyBadge[];
   rank?: number;
   senses: StandardizedSense[];
 }
@@ -100,20 +97,8 @@ export interface JaKanjiRecord {
   meanings: string[];
   onyomi: string[];
   kunyomi: string[];
-  jlpt?: number;
   grade?: number;
   strokeCount?: number;
-  frequencyRank?: number;
-}
-
-/** Provider-agnostic word frequency / proficiency enrichment across any language (packId-scoped). */
-export interface WordFrequencyRecord {
-  id?: number;
-  packId: string;
-  lang: BaseLang;
-  term: string;
-  reading?: string;
-  badge: ProficiencyBadge;
 }
 
 export interface LookupCacheRecord {
@@ -169,7 +154,6 @@ export class GlossaDB extends Dexie {
   en_phonetics!: Table<EnPhoneticRecord, number>;
   ja_pitch_accents!: Table<JaPitchAccentRecord, number>;
   ja_kanji!: Table<JaKanjiRecord, number>;
-  word_frequencies!: Table<WordFrequencyRecord, number>;
   lookup_cache!: EntityTable<LookupCacheRecord, 'cacheKey'>;
   dictionary_packs!: EntityTable<PackRecord, 'packId'>;
   sync_meta!: EntityTable<SyncMetaRecord, 'key'>;
@@ -185,7 +169,6 @@ export class GlossaDB extends Dexie {
       en_phonetics: '++id, [packId+wordLower], packId, wordLower',
       ja_pitch_accents: '++id, [packId+expression], packId, expression, reading',
       ja_kanji: '++id, [packId+literal], packId, literal',
-      word_frequencies: '++id, [packId+lang+term], [lang+term], packId',
       lookup_cache: 'cacheKey, expiresAt, providerId',
       sync_meta: 'key',
     });

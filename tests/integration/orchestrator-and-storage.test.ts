@@ -130,13 +130,6 @@ describe('Offline Dictionaries, Yomitan Import, Vocabulary & Export', () => {
           { label: 'past', form: 'ran' },
           { label: 'ing', form: 'running' },
         ],
-        badges: [
-          { scale: 'oxford', label: 'Oxford 3000' },
-          { scale: 'collins', label: 'Collins ★★★★★', rank: 5 },
-          { scale: 'cet4', label: 'CET-4' },
-          { scale: 'ielts', label: 'IELTS' },
-          { scale: 'freq', label: 'BNC #295', rank: 295 },
-        ],
         senses: [
           { pos: 'verb', glosses: ['跑, 运行'] },
           { pos: 'noun', glosses: ['奔跑'] },
@@ -193,7 +186,6 @@ describe('Offline Dictionaries, Yomitan Import, Vocabulary & Export', () => {
         expression: '食べる',
         reading: 'たべる',
         grammarTags: ['v1'],
-        badges: [{ scale: 'common', label: 'Common' }],
         rank: 100,
         senses: [{ pos: 'verb', glosses: ['to eat'] }],
       },
@@ -212,14 +204,12 @@ describe('Offline Dictionaries, Yomitan Import, Vocabulary & Export', () => {
       meanings: ['eat', 'food'],
       onyomi: ['ショク'],
       kunyomi: ['た.べる'],
-      jlpt: 4,
       grade: 2,
       strokeCount: 9,
-      frequencyRank: 328,
     });
   });
 
-  it('resolves standardized EN->ZH & EN->EN offline entries with lemma follow, IPA enrichment, badges & inflection forms', async () => {
+  it('resolves standardized EN->ZH & EN->EN offline entries with lemma follow, IPA enrichment & inflection forms', async () => {
     const provider = new StandardizedOfflineDictionaryProvider(() => db);
     const entries = await provider.lookup(
       { word: 'ran', sourceLang: 'en', targetLang: 'zh-Hans', mode: 'bilingual' },
@@ -232,18 +222,19 @@ describe('Offline Dictionaries, Yomitan Import, Vocabulary & Export', () => {
       { label: 'past', form: 'ran' },
       { label: 'ing', form: 'running' },
     ]);
-    expect(entries[0]!.badges.some((b) => b.scale === 'oxford')).toBe(true);
-    expect(entries[0]!.badges.some((b) => b.scale === 'ielts')).toBe(true);
     expect(entries[0]!.phonetics.some((p) => p.region === 'us')).toBe(true);
     expect(entries[0]!.phonetics.some((p) => p.region === 'uk')).toBe(true);
 
-    // EN->EN automatically inherits ECDICT badges, inflection forms & EN IPA bank
+    // EN->EN automatically inherits inflection forms & EN IPA bank
     const enMono = await provider.lookup(
       { word: 'run', sourceLang: 'en', targetLang: 'en', mode: 'monolingual' },
       { config: {}, secrets: {}, signal: new AbortController().signal },
     );
     expect(enMono).toHaveLength(1);
-    expect(enMono[0]!.badges.some((b) => b.scale === 'oxford')).toBe(true);
+    expect(enMono[0]!.inflectionForms).toEqual([
+      { label: 'past', form: 'ran' },
+      { label: 'ing', form: 'running' },
+    ]);
     expect(enMono[0]!.phonetics.some((p) => p.region === 'us')).toBe(true);
   });
 
@@ -284,8 +275,7 @@ describe('Offline Dictionaries, Yomitan Import, Vocabulary & Export', () => {
     expect(entries[0]!.headword).toBe('食べる');
     expect(entries[0]!.inflection?.lemma).toBe('食べる');
     expect(entries[0]!.phonetics[0]?.pitchAccents?.[0]?.pattern).toBe(2);
-    expect(entries[0]!.kanji?.[0]).toMatchObject({ literal: '食', jlpt: 4, strokeCount: 9 });
-    expect(entries[0]!.badges.some((b) => b.scale === 'common')).toBe(true);
+    expect(entries[0]!.kanji?.[0]).toMatchObject({ literal: '食', grade: 2, strokeCount: 9 });
 
     // Standalone single-Kanji lookup served directly by KANJIDIC2 when no lexical entry matches
     const singleKanji = await provider.lookup(
@@ -369,7 +359,7 @@ describe('Offline Dictionaries, Yomitan Import, Vocabulary & Export', () => {
 
     const pack = await packManager.importCustomArchive(zipBytes, 'test.zip');
     expect(pack.origin).toBe('imported');
-    expect(pack.entryCount).toBe(3);
+    expect(pack.entryCount).toBe(2);
 
     const provider = new StandardizedOfflineDictionaryProvider(() => db);
     const entries = await provider.lookup(
@@ -388,7 +378,6 @@ describe('Offline Dictionaries, Yomitan Import, Vocabulary & Export', () => {
     expect(entries[0]!.providerLabel).toBe('Test JMdict-ZH');
     expect(entries[0]!.senses[0]?.glosses).toContain('吃，进食');
     expect(entries[0]!.phonetics[0]?.pitchAccents?.[0]?.pattern).toBe(2);
-    expect(entries[0]!.badges.some((b) => b.label.includes('412'))).toBe(true);
 
     // Deleting the imported pack emits live 'deleting' progress and clears only its own records
     const deleteEvents: Array<{ status: string; deletePct?: number }> = [];
@@ -401,8 +390,8 @@ describe('Offline Dictionaries, Yomitan Import, Vocabulary & Export', () => {
     expect(deleteEvents.some((e) => (e.deletePct ?? 0) > 0)).toBe(true);
     const remainingPitch = await db.ja_pitch_accents.where('packId').equals('meta-ja-pitch').count();
     expect(remainingPitch).toBe(1);
-    const deletedFreq = await db.word_frequencies.where('packId').equals(pack.packId).count();
-    expect(deletedFreq).toBe(0);
+    const deletedJa = await db.dict_ja.where('packId').equals(pack.packId).count();
+    expect(deletedJa).toBe(0);
   });
 
   it('stores Option B minimal vocabulary records with compound PK, hard deletes, pending ops, and schemaVersion 1 export', async () => {
@@ -480,7 +469,6 @@ describe('LookupOrchestrator Routing, Monolingual Mode, Temporary Language Switc
         wordLower: 'pragmatic',
         headword: 'pragmatic',
         ipa: [{ text: '/præɡˈmætɪk/' }],
-        badges: [{ scale: 'oxford', label: 'Oxford 3000' }],
         senses: [{ pos: 'adj', glosses: ['务实的'] }],
       },
       {
@@ -519,7 +507,6 @@ describe('LookupOrchestrator Routing, Monolingual Mode, Temporary Language Switc
           targetLang: req.targetLang,
           mode: 'monolingual',
           phonetics: [],
-          badges: [],
           senses: [{ id: 'm1', partOfSpeech: '动词', glosses: ['通过阅读和实践获取知识'] }],
           providerId: 'moedict',
           providerLabel: 'Mock Moedict',

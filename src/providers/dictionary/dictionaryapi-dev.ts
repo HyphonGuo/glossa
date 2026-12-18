@@ -152,7 +152,6 @@ export class DictionaryApiDevProvider implements DictionaryProvider {
           mode: 'monolingual',
           phonetics,
           inflection: q.inflection,
-          badges: [],
           senses,
           providerId: this.id,
           providerLabel: this.name,

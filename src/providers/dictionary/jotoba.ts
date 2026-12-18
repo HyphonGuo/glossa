@@ -7,7 +7,6 @@ import {
   type Phonetic,
   type PitchAccent,
   type PitchAccentPart,
-  type ProficiencyBadge,
   type Sense,
 } from '../../core/models';
 import {
@@ -31,7 +30,6 @@ interface JotobaWord {
     kanji?: string;
     furigana?: string;
   };
-  common?: boolean;
   senses?: Array<{
     glosses?: string[];
     pos?: unknown[];
@@ -47,7 +45,6 @@ interface JotobaKanji {
   meanings?: string[];
   grade?: number;
   stroke_count?: number;
-  jlpt?: number;
   onyomi?: string[];
   kunyomi?: string[];
 }
@@ -94,7 +91,7 @@ export class JotobaProvider implements DictionaryProvider {
   readonly id = 'jotoba';
   readonly name = 'Jotoba';
   readonly description =
-    'Rich Japanese dictionary with Furigana, inline pitch accent graphs, audio pronunciation, JLPT tags, and kanji breakdown.';
+    'Rich Japanese dictionary with Furigana, inline pitch accent graphs, audio pronunciation, and kanji breakdown.';
   readonly kind = 'dictionary' as const;
   readonly locality = 'cloud' as const;
   readonly requiresApiKey = false;
@@ -153,7 +150,6 @@ export class JotobaProvider implements DictionaryProvider {
       const kanjiList: KanjiSummary[] = (data.kanji ?? []).slice(0, 4).map((k) => ({
         literal: stripHtmlToPlainText(k.literal ?? ''),
         meanings: (k.meanings ?? []).map((m) => stripHtmlToPlainText(m)).filter(Boolean),
-        jlpt: k.jlpt,
         grade: k.grade,
         strokeCount: k.stroke_count,
         onyomi: (k.onyomi ?? []).map((o) => stripHtmlToPlainText(o)).filter(Boolean),
@@ -181,16 +177,6 @@ export class JotobaProvider implements DictionaryProvider {
           });
         }
 
-        const badges: ProficiencyBadge[] = [];
-        if (w.common) badges.push({ scale: 'common', label: 'Common' });
-        const jlptLevels = kanjiList
-          .map((k) => k.jlpt)
-          .filter((n): n is number => typeof n === 'number' && n >= 1 && n <= 5);
-        if (wIdx === 0 && jlptLevels.length > 0) {
-          const hardest = Math.min(...jlptLevels);
-          badges.push({ scale: 'jlpt', label: `JLPT N${hardest}`, rank: hardest });
-        }
-
         const senses: Sense[] = (w.senses ?? [])
           .slice(0, 8)
           .map((s, sIdx) => ({
@@ -210,7 +196,6 @@ export class JotobaProvider implements DictionaryProvider {
           mode: req.mode,
           phonetics,
           inflection: q.inflection,
-          badges,
           senses,
           kanji: wIdx === 0 && kanjiList.length > 0 ? kanjiList : undefined,
           providerId: this.id,

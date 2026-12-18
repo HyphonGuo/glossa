@@ -32,7 +32,7 @@ const BASE_LANG_NAMES: Record<BaseLang, string> = {
 const ALL_BASE_LANGS: BaseLang[] = ['en', 'zh', 'ja'];
 
 /**
- * Default ordered routing chains per language pair, matching docs/DESIGN.md Section 7.
+ * Default ordered routing chains per language pair.
  */
 export const DEFAULT_TRANSLATION_CHAIN = [
   'builtin-ai',

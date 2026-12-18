@@ -4,7 +4,6 @@ import {
   type DictionaryEntry,
   type InflectionInfo,
   type Phonetic,
-  type ProficiencyBadge,
   type Sense,
 } from '../../core/models';
 import {
@@ -19,8 +18,6 @@ import { stripHtmlToPlainText } from '../sanitize';
 interface JishoResponse {
   data?: Array<{
     slug?: string;
-    is_common?: boolean;
-    jlpt?: string[];
     japanese?: Array<{ word?: string; reading?: string }>;
     senses?: Array<{
       english_definitions?: string[];
@@ -88,16 +85,6 @@ export class JishoProvider implements DictionaryProvider {
           ? [{ system: 'kana', text: reading, region: 'jp' }]
           : [];
 
-        const badges: ProficiencyBadge[] = [];
-        if (item.is_common) badges.push({ scale: 'common', label: 'Common' });
-        for (const tag of item.jlpt ?? []) {
-          const m = tag.match(/n([1-5])/i);
-          if (m) {
-            const level = Number(m[1]!);
-            badges.push({ scale: 'jlpt', label: `JLPT N${level}`, rank: level });
-          }
-        }
-
         const senses: Sense[] = (item.senses ?? [])
           .slice(0, 8)
           .map((s, sIdx) => ({
@@ -124,7 +111,6 @@ export class JishoProvider implements DictionaryProvider {
           mode: 'bilingual',
           phonetics,
           inflection: q.inflection,
-          badges,
           senses,
           providerId: this.id,
           providerLabel: this.name,

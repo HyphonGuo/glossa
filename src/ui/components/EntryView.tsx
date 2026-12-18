@@ -3,7 +3,7 @@ import { CornerDownRight } from 'lucide-react';
 import type { DictionaryEntry, FuriganaSegment } from '../../core/models';
 import { formatPosForSourceLang } from '../../linguistics/pos';
 import { Badge } from '../primitives/Badge';
-import { Badges, LocalityPill } from './Badges';
+import { LocalityPill } from './Badges';
 import { PhoneticBar } from './PhoneticBar';
 
 interface EntryViewProps {
@@ -70,8 +70,6 @@ export function EntryView({ entry, onPlayAudio }: EntryViewProps) {
           phonetics={entry.phonetics}
           onPlayAudio={onPlayAudio}
         />
-
-        <Badges badges={entry.badges} />
 
         {entry.inflectionForms && entry.inflectionForms.length > 0 && (
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pt-0.5 text-[11px] text-[var(--gl-fg-muted)]">
@@ -154,11 +152,6 @@ export function EntryView({ entry, onPlayAudio }: EntryViewProps) {
                     <span className="truncate font-medium text-[var(--gl-fg-secondary)]">
                       {k.meanings.slice(0, 3).join(', ')}
                     </span>
-                    {k.jlpt && (
-                      <span className="shrink-0 rounded bg-[var(--gl-primary-soft)] px-1 py-px text-[9px] font-semibold text-[var(--gl-primary)]">
-                        N{k.jlpt}
-                      </span>
-                    )}
                   </div>
                   <div className="truncate text-[10px] text-[var(--gl-fg-muted)]">
                     {k.onyomi.slice(0, 2).join('・')}

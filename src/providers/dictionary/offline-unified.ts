@@ -8,7 +8,6 @@ import {
   type KanjiSummary,
   type Phonetic,
   type PitchAccent,
-  type ProficiencyBadge,
   type Sense,
 } from '../../core/models';
 import type {
@@ -78,20 +77,10 @@ function extractUniqueKanji(text: string, limit = 6): string[] {
   return out;
 }
 
-function mergeBadges(...lists: Array<ProficiencyBadge[] | undefined>): ProficiencyBadge[] {
-  const map = new Map<string, ProficiencyBadge>();
-  for (const list of lists) {
-    for (const b of list ?? []) {
-      map.set(`${b.scale}:${b.label}`, b);
-    }
-  }
-  return Array.from(map.values());
-}
-
 /**
  * Provider-agnostic offline dictionary provider querying Glossa's canonical per-language tables
  * (`dict_en`, `dict_zh`, `dict_ja`) and pack-scoped enrichment tables (`en_phonetics`,
- * `ja_pitch_accents`, `ja_kanji`, `word_frequencies`).
+ * `ja_pitch_accents`, `ja_kanji`).
  * Works identically for catalog downloads and user-imported archives with zero provider-specific logic.
  */
 export class StandardizedOfflineDictionaryProvider implements DictionaryProvider {
@@ -185,7 +174,7 @@ export class StandardizedOfflineDictionaryProvider implements DictionaryProvider
   }
 
   // ---------------------------------------------------------------------------
-  // 1. ENGLISH (`dict_en` + `en_phonetics` + `word_frequencies`)
+  // 1. ENGLISH (`dict_en` + `en_phonetics`)
   // ---------------------------------------------------------------------------
   private async lookupEnglish(
     req: DictionaryRequest,
@@ -260,19 +249,15 @@ export class StandardizedOfflineDictionaryProvider implements DictionaryProvider
     const baseLower = record.wordLower;
 
     // Provider-agnostic cross-table enrichment across enabled packs
-    const [phoneticRows, siblingRows, freqRows] = await Promise.all([
+    const [phoneticRows, siblingRows] = await Promise.all([
       db.en_phonetics.where('wordLower').equals(baseLower).toArray(),
       db.dict_en.where('wordLower').equals(baseLower).toArray(),
-      db.word_frequencies.where('[lang+term]').equals(['en', baseLower]).toArray(),
     ]);
 
     const activePhonetics = phoneticRows.filter((r) => !disabledPackIds.has(r.packId));
     const activeSiblings = siblingRows.filter(
       (r) => r.packId !== record!.packId && !disabledPackIds.has(r.packId),
     );
-    const activeFreqBadges = freqRows
-      .filter((r) => !disabledPackIds.has(r.packId))
-      .map((r) => r.badge);
 
     const phonetics: Phonetic[] = [];
     const seenIpa = new Set<string>();
@@ -301,12 +286,6 @@ export class StandardizedOfflineDictionaryProvider implements DictionaryProvider
       }
     }
 
-    const badges = mergeBadges(
-      record.badges,
-      ...activeSiblings.map((s) => s.badges),
-      activeFreqBadges,
-    );
-
     const inflectionForms =
       record.inflectionForms && record.inflectionForms.length > 0
         ? record.inflectionForms
@@ -326,7 +305,6 @@ export class StandardizedOfflineDictionaryProvider implements DictionaryProvider
         phonetics,
         inflection,
         inflectionForms,
-        badges,
         senses,
         providerId: this.id,
         providerLabel: matchedPack?.title ?? 'Offline English Dictionary',
@@ -338,7 +316,7 @@ export class StandardizedOfflineDictionaryProvider implements DictionaryProvider
   }
 
   // ---------------------------------------------------------------------------
-  // 2. CHINESE (`dict_zh` + `word_frequencies` + cross-pack Pinyin)
+  // 2. CHINESE (`dict_zh` + cross-pack Pinyin)
   // ---------------------------------------------------------------------------
   private async lookupChinese(
     req: DictionaryRequest,
@@ -385,22 +363,16 @@ export class StandardizedOfflineDictionaryProvider implements DictionaryProvider
 
     if (matches.length === 0) return [];
 
-    // Provider-agnostic cross-pack Pinyin + frequency enrichment
+    // Provider-agnostic cross-pack Pinyin enrichment
     const primaryHeadword = matches[0]!.headword;
-    const [siblingRows, freqRows] = await Promise.all([
-      !matches[0]!.pinyin
-        ? db.dict_zh.where('headword').equals(primaryHeadword).toArray()
-        : Promise.resolve([]),
-      db.word_frequencies.where('[lang+term]').equals(['zh', primaryHeadword]).toArray(),
-    ]);
+    const siblingRows = !matches[0]!.pinyin
+      ? await db.dict_zh.where('headword').equals(primaryHeadword).toArray()
+      : [];
 
     const activeSiblings = siblingRows.filter(
       (r) => r.packId !== matches[0]!.packId && !disabledPackIds.has(r.packId),
     );
     const fallbackPinyin = activeSiblings.find((s) => Boolean(s.pinyin))?.pinyin;
-    const activeFreqBadges = freqRows
-      .filter((r) => !disabledPackIds.has(r.packId))
-      .map((r) => r.badge);
 
     const isMonolingual = targetBase === 'zh';
 
@@ -428,7 +400,6 @@ export class StandardizedOfflineDictionaryProvider implements DictionaryProvider
         targetLang: req.targetLang,
         mode: isMonolingual ? 'monolingual' : 'bilingual',
         phonetics,
-        badges: mergeBadges(rec.badges, activeFreqBadges),
         senses: toModelSenses(`offline-${rec.packId}-${idx}`, rec.senses),
         providerId: this.id,
         providerLabel: matchedPack?.title ?? 'Offline Chinese Dictionary',
@@ -440,7 +411,7 @@ export class StandardizedOfflineDictionaryProvider implements DictionaryProvider
   }
 
   // ---------------------------------------------------------------------------
-  // 3. JAPANESE (`dict_ja` + `ja_pitch_accents` + `ja_kanji` + `word_frequencies`)
+  // 3. JAPANESE (`dict_ja` + `ja_pitch_accents` + `ja_kanji`)
   // ---------------------------------------------------------------------------
   private async lookupJapanese(
     req: DictionaryRequest,
@@ -553,13 +524,6 @@ export class StandardizedOfflineDictionaryProvider implements DictionaryProvider
       const kanjiMeta = kanjiRows[0];
       if (kanjiMeta) {
         const kPack = packById.get(kanjiMeta.packId);
-        const badges: ProficiencyBadge[] = [];
-        if (kanjiMeta.jlpt) badges.push({ scale: 'jlpt', label: `JLPT N${kanjiMeta.jlpt}`, rank: kanjiMeta.jlpt });
-        if (kanjiMeta.grade) badges.push({ scale: 'common', label: `Grade ${kanjiMeta.grade}`, rank: kanjiMeta.grade });
-        if (kanjiMeta.frequencyRank) {
-          badges.push({ scale: 'freq', label: `Freq #${kanjiMeta.frequencyRank}`, rank: kanjiMeta.frequencyRank });
-        }
-
         const readingStr = [...kanjiMeta.onyomi, ...kanjiMeta.kunyomi].slice(0, 6).join('・');
         return [
           {
@@ -569,20 +533,17 @@ export class StandardizedOfflineDictionaryProvider implements DictionaryProvider
             targetLang: req.targetLang,
             mode: targetBase === 'ja' ? 'monolingual' : 'bilingual',
             phonetics: readingStr ? [{ system: 'kana', text: readingStr, region: 'jp' }] : [],
-            badges,
             senses: [
               {
                 id: 'kanji-0',
                 partOfSpeech: 'kanji',
                 glosses: kanjiMeta.meanings,
-                tags: kanjiMeta.strokeCount ? [`${kanjiMeta.strokeCount} strokes`] : undefined,
               },
             ],
             kanji: [
               {
                 literal: kanjiMeta.literal,
                 meanings: kanjiMeta.meanings,
-                jlpt: kanjiMeta.jlpt,
                 grade: kanjiMeta.grade,
                 strokeCount: kanjiMeta.strokeCount,
                 onyomi: kanjiMeta.onyomi,
@@ -621,12 +582,11 @@ export class StandardizedOfflineDictionaryProvider implements DictionaryProvider
       const kanjiChars = extractUniqueKanji(first.expression);
       const needsReadingEnrich = !first.reading || first.reading === first.expression && kanjiChars.length > 0;
 
-      const [pitchRowsPrimary, kanjiRowsRaw, freqRowsRaw, siblingJaRows] = await Promise.all([
+      const [pitchRowsPrimary, kanjiRowsRaw, siblingJaRows] = await Promise.all([
         db.ja_pitch_accents.where('expression').equals(first.expression).toArray(),
         kanjiChars.length > 0
           ? db.ja_kanji.where('literal').anyOf(kanjiChars).toArray()
           : Promise.resolve([]),
-        db.word_frequencies.where('[lang+term]').equals(['ja', first.expression]).toArray(),
         needsReadingEnrich
           ? db.dict_ja.where('expression').equals(first.expression).toArray()
           : Promise.resolve([]),
@@ -666,7 +626,6 @@ export class StandardizedOfflineDictionaryProvider implements DictionaryProvider
         kanjiByChar.set(k.literal, {
           literal: k.literal,
           meanings: k.meanings,
-          jlpt: k.jlpt,
           grade: k.grade,
           strokeCount: k.strokeCount,
           onyomi: k.onyomi,
@@ -677,14 +636,8 @@ export class StandardizedOfflineDictionaryProvider implements DictionaryProvider
         .map((ch) => kanjiByChar.get(ch))
         .filter((k): k is KanjiSummary => Boolean(k));
 
-      const freqBadges = freqRowsRaw
-        .filter((f) => !disabledPackIds.has(f.packId) && (!f.reading || f.reading === reading))
-        .map((f) => f.badge);
-
       const allSenses: StandardizedSense[] = [];
       for (const row of groupRows) allSenses.push(...row.senses);
-
-      const badges = mergeBadges(...groupRows.map((r) => r.badges), freqBadges);
 
       const phonetics: Phonetic[] = [
         {
@@ -704,7 +657,6 @@ export class StandardizedOfflineDictionaryProvider implements DictionaryProvider
         mode: isMonolingual ? 'monolingual' : 'bilingual',
         phonetics,
         inflection: matchedInflection,
-        badges,
         senses: toModelSenses(`offline-${first.packId}`, allSenses.slice(0, 10)),
         kanji: kanjiSummaries.length > 0 ? kanjiSummaries : undefined,
         providerId: this.id,

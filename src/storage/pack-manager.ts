@@ -327,7 +327,6 @@ export class DictionaryPackManager {
         db.en_phonetics,
         db.ja_pitch_accents,
         db.ja_kanji,
-        db.word_frequencies,
       ];
 
       const counts = await Promise.all(
@@ -743,7 +742,6 @@ export class DictionaryPackManager {
     await writeChunks(normalized.enPhonetics, (s) => db.en_phonetics.bulkAdd(s));
     await writeChunks(normalized.jaPitches, (s) => db.ja_pitch_accents.bulkAdd(s));
     await writeChunks(normalized.jaKanjis, (s) => db.ja_kanji.bulkAdd(s));
-    await writeChunks(normalized.frequencies, (s) => db.word_frequencies.bulkAdd(s));
 
     const entryCount =
       normalized.enRecords.length +
@@ -751,8 +749,7 @@ export class DictionaryPackManager {
       normalized.jaRecords.length +
       normalized.enPhonetics.length +
       normalized.jaPitches.length +
-      normalized.jaKanjis.length +
-      normalized.frequencies.length;
+      normalized.jaKanjis.length;
 
     const existingImported = await db.dictionary_packs
       .where('origin')

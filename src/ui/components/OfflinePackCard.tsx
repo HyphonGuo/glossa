@@ -253,8 +253,24 @@ export function OfflinePackCard({
               ? `${spec.approxEntriesLabel} · ${spec.approxSizeLabel} transfer (${spec.uncompressedSizeLabel} uncompressed)`
               : `${spec.approxEntriesLabel} · ${spec.approxSizeLabel}`}
         </span>
-        <span>
-          {spec.sourceName} · {spec.license}
+        <span className="inline-flex items-center gap-1">
+          <a
+            href={spec.sourceUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[var(--gl-fg-muted)] underline decoration-[var(--gl-border-strong)] underline-offset-2 transition-colors hover:text-[var(--gl-primary)]"
+          >
+            {spec.sourceName}
+          </a>
+          <span aria-hidden="true">·</span>
+          <a
+            href={spec.licenseUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[var(--gl-fg-muted)] underline decoration-[var(--gl-border-strong)] underline-offset-2 transition-colors hover:text-[var(--gl-primary)]"
+          >
+            {spec.license}
+          </a>
         </span>
       </div>
     </div>

@@ -95,7 +95,6 @@ export function parseWiktionaryRestPayload(
       mode,
       phonetics: [],
       inflection,
-      badges: [],
       senses,
       providerId: 'wiktionary',
       providerLabel: `${hostLang}.wiktionary.org`,

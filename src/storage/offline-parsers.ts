@@ -1,5 +1,5 @@
 import { strFromU8, unzipSync } from 'fflate';
-import type { BaseLang, ProficiencyBadge } from '../core/models';
+import type { BaseLang } from '../core/models';
 import { parseEcdictExchange } from '../linguistics/deinflect-en';
 import { toSimplifiedChinese } from '../linguistics/zh-normalizer';
 import { stripHtmlToPlainText } from '../providers/sanitize';
@@ -10,7 +10,6 @@ import type {
   JaKanjiRecord,
   JaPitchAccentRecord,
   StandardizedSense,
-  WordFrequencyRecord,
   ZhDictRecord,
 } from './db';
 
@@ -22,11 +21,6 @@ export interface RawEcdictStarterRow {
   definition?: string;
   translation?: string;
   pos?: string;
-  collins?: number;
-  oxford?: number;
-  tag?: string;
-  bnc?: number;
-  frq?: number;
   exchange?: string;
   lemma?: string;
 }
@@ -39,16 +33,6 @@ export interface RawCedictStarterRow {
   pinyin: string;
   glosses: string[];
 }
-
-const ECDICT_TAG_BADGES: Record<string, { scale: ProficiencyBadge['scale']; label: string }> = {
-  zk: { scale: 'zhongkao', label: '中考' },
-  gk: { scale: 'gaokao', label: '高考' },
-  cet4: { scale: 'cet4', label: 'CET-4' },
-  cet6: { scale: 'cet6', label: 'CET-6' },
-  ielts: { scale: 'ielts', label: 'IELTS' },
-  toefl: { scale: 'toefl', label: 'TOEFL' },
-  gre: { scale: 'gre', label: 'GRE' },
-};
 
 const POS_NORM: Record<string, string> = {
   n: 'noun',
@@ -348,25 +332,6 @@ export function ecdictRecordToStandardized(
   // Keep pure inflection pointer rows if they point to a lemma, even if gloss is minimal
   if (senses.length === 0 && !lemma) return null;
 
-  const badges: ProficiencyBadge[] = [];
-  if (rec.oxford === 1) badges.push({ scale: 'oxford', label: 'Oxford 3000' });
-  if (rec.collins && rec.collins > 0) {
-    badges.push({
-      scale: 'collins',
-      label: `Collins ${'★'.repeat(Math.min(5, rec.collins))}`,
-      rank: rec.collins,
-    });
-  }
-  if (rec.tag) {
-    for (const token of rec.tag.toLowerCase().split(/\s+/)) {
-      const mapped = ECDICT_TAG_BADGES[token];
-      if (mapped) badges.push({ scale: mapped.scale, label: mapped.label });
-    }
-  }
-  if (rec.bnc && rec.bnc > 0 && rec.bnc <= 10000) {
-    badges.push({ scale: 'freq', label: `BNC #${rec.bnc}`, rank: rec.bnc });
-  }
-
   const ipa = rec.phonetic?.trim()
     ? [{ text: `/${rec.phonetic.trim().replace(/^\/|\/$/g, '')}/` }]
     : undefined;
@@ -385,7 +350,6 @@ export function ecdictRecordToStandardized(
     lemma: lemma && lemma.toLowerCase() !== headword.toLowerCase() ? lemma : undefined,
     inflectionTags: exch.tags.length > 0 ? exch.tags : undefined,
     inflectionForms,
-    badges: badges.length > 0 ? badges : undefined,
     senses,
   };
 }
@@ -404,11 +368,6 @@ export function parseEcdictCsvRow(line: string, packId = 'en-zh'): EnDictRecord 
       definition: (cols[2] ?? '').trim() || undefined,
       translation: (cols[3] ?? '').trim() || undefined,
       pos: (cols[4] ?? '').trim() || undefined,
-      collins: Number(cols[5] ?? 0) || undefined,
-      oxford: Number(cols[6] ?? 0) || undefined,
-      tag: (cols[7] ?? '').trim() || undefined,
-      bnc: Number(cols[8] ?? 0) || undefined,
-      frq: Number(cols[9] ?? 0) || undefined,
       exchange: (cols[10] ?? '').trim() || undefined,
     },
     packId,
@@ -939,7 +898,6 @@ function parseYomitanFilesToJa(
       if (glosses.length === 0) continue;
 
       const tagsList = defTags.split(/\s+/).filter(Boolean);
-      const isCommon = tagsList.includes('⭐') || tagsList.includes('common') || tagsList.includes('P');
       const posToken = tagsList.find((t) => t !== '⭐' && t !== 'common' && t !== 'P') || rawRules || 'entry';
       const grammarTags = rawRules ? rawRules.split(/\s+/).filter(Boolean) : [];
 
@@ -967,9 +925,6 @@ function parseYomitanFilesToJa(
           (s) => `${s.pos}|${s.glosses.join('|')}` === senseKey,
         );
         if (!dup && existing.senses.length < 8) existing.senses.push(sense);
-        if (isCommon && !existing.badges?.some((b) => b.scale === 'common')) {
-          existing.badges = [...(existing.badges ?? []), { scale: 'common', label: 'Common' }];
-        }
         if (rank > (existing.rank ?? 0)) existing.rank = rank;
         if (grammarTags.length > 0) {
           existing.grammarTags = Array.from(new Set([...(existing.grammarTags ?? []), ...grammarTags]));
@@ -981,7 +936,6 @@ function parseYomitanFilesToJa(
           expression,
           reading,
           grammarTags: grammarTags.length > 0 ? grammarTags : undefined,
-          badges: isCommon ? [{ scale: 'common', label: 'Common' }] : undefined,
           rank,
           senses: [sense],
         });
@@ -1097,10 +1051,8 @@ function parseKanjiFiles(
         meanings,
         onyomi,
         kunyomi,
-        jlpt: Number(stats.jlpt) || undefined,
         grade: Number(stats.grade) || undefined,
         strokeCount: Number(stats.strokes) || undefined,
-        frequencyRank: Number(stats.freq) || undefined,
       });
     }
   }
@@ -1181,70 +1133,6 @@ export function parseKaikkiEnIpaZip(
   return parseEnIpaFiles(unzipSync(zipBytes), packId);
 }
 
-function parseFrequencyFiles(
-  files: Record<string, Uint8Array>,
-  packId: string,
-  lang: BaseLang,
-): WordFrequencyRecord[] {
-  const metaFiles = Object.keys(files)
-    .filter((f) => /(?:^|\/)term_meta_bank_\d+\.json$/i.test(f))
-    .sort();
-
-  const out: WordFrequencyRecord[] = [];
-  for (const fname of metaFiles) {
-    const bank = JSON.parse(strFromU8(files[fname]!)) as unknown[];
-    if (!Array.isArray(bank)) continue;
-    for (const row of bank) {
-      if (!Array.isArray(row) || row.length < 3 || row[1] !== 'freq') continue;
-      const rawTerm = stripHtmlToPlainText(String(row[0] ?? ''));
-      if (!rawTerm) continue;
-      const term = lang === 'en' ? rawTerm.toLowerCase() : rawTerm;
-      const data = row[2];
-      let reading: string | undefined;
-      let label = '';
-      let rank: number | undefined;
-
-      if (typeof data === 'number') {
-        rank = data;
-        label = `Freq #${data}`;
-      } else if (typeof data === 'string') {
-        label = `Freq ${stripHtmlToPlainText(data)}`;
-      } else if (data && typeof data === 'object') {
-        const obj = data as {
-          reading?: string;
-          displayValue?: string;
-          value?: number;
-          frequency?: { displayValue?: string; value?: number } | number;
-        };
-        if (typeof obj.reading === 'string' && obj.reading.trim()) {
-          reading = stripHtmlToPlainText(obj.reading);
-        }
-        const inner = obj.frequency;
-        if (typeof inner === 'number') {
-          rank = inner;
-          label = `Freq #${inner}`;
-        } else if (inner && typeof inner === 'object') {
-          rank = inner.value;
-          label = `Freq ${stripHtmlToPlainText(String(inner.displayValue ?? inner.value ?? ''))}`.trim();
-        } else if (obj.displayValue || obj.value !== undefined) {
-          rank = obj.value;
-          label = `Freq ${stripHtmlToPlainText(String(obj.displayValue ?? obj.value))}`.trim();
-        }
-      }
-
-      if (!label) continue;
-      out.push({
-        packId,
-        lang,
-        term,
-        reading,
-        badge: { scale: 'freq', label, rank },
-      });
-    }
-  }
-  return out;
-}
-
 // =============================================================================
 // 8. Generic User-Imported Yomitan Archive -> One-Time Normalization into Canonical Tables
 // =============================================================================
@@ -1269,7 +1157,6 @@ export interface NormalizedImportedArchive {
   enPhonetics: EnPhoneticRecord[];
   jaPitches: JaPitchAccentRecord[];
   jaKanjis: JaKanjiRecord[];
-  frequencies: WordFrequencyRecord[];
 }
 
 /**
@@ -1306,7 +1193,6 @@ export function parseYomitanArchiveToStandardized(
   const enPhonetics = parseEnIpaFiles(files, packId);
   const jaPitches = parsePitchFiles(files, packId);
   const jaKanjis = parseKanjiFiles(files, packId);
-  const frequencies = parseFrequencyFiles(files, packId, sourceLang);
 
   const hasDictEntries = enRecords.length + zhRecords.length + jaRecords.length > 0;
 
@@ -1322,6 +1208,5 @@ export function parseYomitanArchiveToStandardized(
     enPhonetics,
     jaPitches,
     jaKanjis,
-    frequencies,
   };
 }

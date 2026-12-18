@@ -87,11 +87,6 @@ function buildEcdictFromCsv(csvPath: string, full: boolean): RawEcdictStarterRow
       definition,
       translation,
       pos,
-      collins,
-      oxford,
-      tag,
-      bnc,
-      frq,
       exchange,
       lemma: exch.lemma,
     });
@@ -129,9 +124,6 @@ const STARTER_ECDICT: RawEcdictStarterRow[] = [
     phonetic: 'ɪˈfemərəl',
     definition: 'a. lasting for a very short time',
     translation: 'a. 短暂的, 朝生暮死的, 转瞬即逝的\nn. 短命的事物',
-    collins: 2,
-    tag: 'gre ielts toefl',
-    bnc: 12450,
   },
   {
     wordLower: 'run',
@@ -139,10 +131,6 @@ const STARTER_ECDICT: RawEcdictStarterRow[] = [
     phonetic: 'rʌn',
     definition: 'v. move at a speed faster than a walk\nn. an act or spell of running',
     translation: 'v. 跑, 奔跑, 运行, 经营\nn. 奔跑, 运行, 航程',
-    collins: 5,
-    oxford: 1,
-    tag: 'zk gk cet4 cet6 ielts toefl',
-    bnc: 295,
     exchange: 'p:ran/d:run/i:running/3:runs',
   },
   {
@@ -160,9 +148,6 @@ const STARTER_ECDICT: RawEcdictStarterRow[] = [
     phonetic: 'juːˈbɪkwɪtəs',
     definition: 'a. present, appearing, or found everywhere',
     translation: 'a. 无处不在的, 普遍存在的',
-    collins: 2,
-    tag: 'cet6 ielts toefl gre',
-    bnc: 9800,
   },
   {
     wordLower: 'pragmatic',
@@ -170,10 +155,6 @@ const STARTER_ECDICT: RawEcdictStarterRow[] = [
     phonetic: 'præɡˈmætɪk',
     definition: 'a. dealing with things sensibly and realistically',
     translation: 'a. 务实的, 实用主义的',
-    collins: 3,
-    oxford: 1,
-    tag: 'cet6 ielts toefl gre',
-    bnc: 6500,
   },
   {
     wordLower: 'lexicon',
@@ -181,9 +162,6 @@ const STARTER_ECDICT: RawEcdictStarterRow[] = [
     phonetic: 'ˈleksɪkən',
     definition: 'n. the vocabulary of a person, language, or branch of knowledge',
     translation: 'n. 词典, 词汇表, 专门词汇',
-    collins: 1,
-    tag: 'gre toefl',
-    bnc: 14000,
   },
   {
     wordLower: 'language',
@@ -191,10 +169,6 @@ const STARTER_ECDICT: RawEcdictStarterRow[] = [
     phonetic: 'ˈlæŋɡwɪdʒ',
     definition: 'n. the principal method of human communication',
     translation: 'n. 语言, 语言文字, 表达方式',
-    collins: 5,
-    oxford: 1,
-    tag: 'zk gk cet4 ielts',
-    bnc: 410,
   },
   {
     wordLower: 'translation',
@@ -202,10 +176,6 @@ const STARTER_ECDICT: RawEcdictStarterRow[] = [
     phonetic: 'trænzˈleɪʃn',
     definition: 'n. the process of translating words or text from one language into another',
     translation: 'n. 翻译, 译文, 转化',
-    collins: 4,
-    oxford: 1,
-    tag: 'zk gk cet4 cet6 ielts',
-    bnc: 1850,
   },
   {
     wordLower: 'serendipity',
@@ -213,8 +183,6 @@ const STARTER_ECDICT: RawEcdictStarterRow[] = [
     phonetic: 'ˌserənˈdɪpəti',
     definition: 'n. the occurrence of events by chance in a happy or beneficial way',
     translation: 'n. 意外发现珍奇事物的运气, 机缘巧合',
-    collins: 1,
-    tag: 'gre',
   },
   {
     wordLower: 'resilient',
@@ -222,10 +190,6 @@ const STARTER_ECDICT: RawEcdictStarterRow[] = [
     phonetic: 'rɪˈzɪliənt',
     definition: 'a. able to withstand or recover quickly from difficult conditions',
     translation: 'a. 有弹性的, 适应力强的, 能迅速恢复的',
-    collins: 3,
-    oxford: 1,
-    tag: 'cet6 ielts toefl gre',
-    bnc: 7200,
   },
 ];
 

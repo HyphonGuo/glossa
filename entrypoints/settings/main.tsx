@@ -910,7 +910,7 @@ function SettingsPage() {
           > = {
             en: {
               subtitle:
-                'Standardized fields: IPA (UK/US), POS, glosses, examples, synonyms, inflections, proficiency badges.',
+                'Standardized fields: IPA (UK/US), POS, glosses, examples, synonyms, inflections.',
               specs: enSpecs,
             },
             zh: {
@@ -1012,7 +1012,7 @@ function SettingsPage() {
 
                   {importedPacks.length === 0 ? (
                     <div className="rounded-2xl bg-[var(--gl-surface-subtle)] p-8 text-center text-xs text-[var(--gl-fg-muted)]">
-                      No custom archives imported yet. Supports `term_bank_*.json`, `kanji_bank_*.json`, and `term_meta_bank_*.json` (pitch, frequency, IPA).
+                      No custom archives imported yet. Supports `term_bank_*.json`, `kanji_bank_*.json`, and `term_meta_bank_*.json` (pitch, IPA).
                     </div>
                   ) : (
                     <div className="divide-y divide-[var(--gl-border)] overflow-hidden rounded-2xl bg-[var(--gl-surface-subtle)]">
@@ -1092,6 +1092,20 @@ function SettingsPage() {
                   )}
                 </section>
               )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--gl-border)] pt-3 text-[11px] text-[var(--gl-fg-muted)]">
+                <span>
+                  Offline packs are downloaded directly from upstream projects into your browser’s local IndexedDB.
+                </span>
+                <a
+                  href={chrome.runtime?.getURL?.('THIRD_PARTY_NOTICES.txt') ?? 'THIRD_PARTY_NOTICES.txt'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-medium text-[var(--gl-primary)] underline decoration-[var(--gl-primary-border)] underline-offset-2 hover:text-[var(--gl-primary-hover)]"
+                >
+                  Data Licenses &amp; Third-Party Notices
+                </a>
+              </div>
             </div>
           );
         })()}
