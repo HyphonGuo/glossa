@@ -85,7 +85,7 @@ jobs:
       - name: Run unit and integration tests
         run: npm test
 
-      - name: Pack sideload and store extension archives
+      - name: Pack Chrome and Edge extension archives
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -93,18 +93,10 @@ jobs:
           rm -rf .output release-assets
           mkdir -p release-assets
 
-          # Sideload / unpacked zips (retain fixed DEV_PUBLIC_KEY for stable extension ID & OAuth)
           npm run zip
           npm run zip:edge
           mv ".output/glossa-${VERSION}-chrome.zip" "release-assets/glossa-${VERSION}-chrome.zip"
           mv ".output/glossa-${VERSION}-edge.zip" "release-assets/glossa-${VERSION}-edge.zip"
-
-          # Store-submission zips (strip manifest key for Chrome Web Store / Edge Add-ons)
-          rm -rf .output
-          GLOSSA_STORE_RELEASE=1 npm run zip
-          GLOSSA_STORE_RELEASE=1 npm run zip:edge
-          mv ".output/glossa-${VERSION}-chrome.zip" "release-assets/glossa-${VERSION}-chrome-store.zip"
-          mv ".output/glossa-${VERSION}-edge.zip" "release-assets/glossa-${VERSION}-edge-store.zip"
 
           (
             cd release-assets
@@ -138,14 +130,12 @@ jobs:
 
           const forbiddenCompressedRe = /\.(gz|zip|rar|7z|tar|bz2|xz|tgz)$/i;
 
-          const checks = [
-            { file: `release-assets/glossa-${expectedVersion}-chrome.zip`, expectKey: true },
-            { file: `release-assets/glossa-${expectedVersion}-edge.zip`, expectKey: true },
-            { file: `release-assets/glossa-${expectedVersion}-chrome-store.zip`, expectKey: false },
-            { file: `release-assets/glossa-${expectedVersion}-edge-store.zip`, expectKey: false },
+          const filesToCheck = [
+            `release-assets/glossa-${expectedVersion}-chrome.zip`,
+            `release-assets/glossa-${expectedVersion}-edge.zip`,
           ];
 
-          for (const { file, expectKey } of checks) {
+          for (const file of filesToCheck) {
             const files = unzipSync(readFileSync(file));
             for (const entry of Object.keys(files)) {
               if (forbiddenCompressedRe.test(entry)) {
@@ -167,11 +157,10 @@ jobs:
                 `${file}: version mismatch (manifest.version=${manifest.version}, version_name=${manifest.version_name}, expected=${expectedVersion})`
               );
             }
-            const hasKey = typeof manifest.key === 'string' && manifest.key.length > 0;
-            if (hasKey !== expectKey) {
-              throw new Error(`${file}: expected manifest.key present=${expectKey}, got ${hasKey}`);
+            if (typeof manifest.key === 'string' && manifest.key.length > 0) {
+              throw new Error(`${file}: release archive must not include manifest.key`);
             }
-            console.log(`Verified ${file} (v${effectiveVersion}, key=${hasKey})`);
+            console.log(`Verified ${file} (v${effectiveVersion}, key=false)`);
           }
           EOF
 
@@ -195,19 +184,16 @@ jobs:
           ASSETS=(
             "release-assets/glossa-${VERSION}-chrome.zip"
             "release-assets/glossa-${VERSION}-edge.zip"
-            "release-assets/glossa-${VERSION}-chrome-store.zip"
-            "release-assets/glossa-${VERSION}-edge-store.zip"
             "release-assets/SHA256SUMS.txt"
           )
 
           NOTES=$(cat <<EOF
-          ### Installation (Load Unpacked / Sideload)
+          ### Installation (Load Unpacked / Store Package)
           1. Download \`glossa-${VERSION}-chrome.zip\` (Chrome / Chromium) or \`glossa-${VERSION}-edge.zip\` (Microsoft Edge) and extract it to a permanent folder.
           2. Open \`chrome://extensions\` or \`edge://extensions\` and enable **Developer mode**.
           3. Click **Load unpacked** and select the extracted folder.
 
-          > Sideload archives retain Glossa's fixed extension ID so local IndexedDB vocabulary, offline dictionary packs, and OneDrive OAuth sync remain stable across updates.
-          > Use the \`*-store.zip\` archives only for Chrome Web Store / Edge Add-ons submissions (manifest \`key\` omitted).
+          > Release archives omit \`manifest.key\` so the exact same package works for store submission and unpacked local testing. Extract updates into the same folder path to keep your unpacked extension ID and local IndexedDB data stable on that machine.
           EOF
           )
 

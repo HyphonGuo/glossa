@@ -115,7 +115,7 @@ All downloadable packs and user-imported Yomitan `.zip` archives are normalized 
 3. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
 4. Click **Load unpacked** and select the extracted folder.
 
-> **Note:** Sideload archives retain Glossa's fixed extension ID so local IndexedDB vocabulary, offline dictionary packs, and OneDrive OAuth redirect URIs remain stable across updates. Use the `*-store.zip` archives only for Chrome Web Store / Edge Add-ons submissions (where `manifest.key` is omitted).
+> **Note:** Release archives omit `manifest.key` so the exact same package works for store submission and unpacked testing. Extract updates into the same folder path to keep your unpacked extension ID and local IndexedDB data stable. To pin a custom local dev extension ID across folders/machines, set `GLOSSA_DEV_PUBLIC_KEY=<base64-rsa-public-key>` in an untracked `.env.local` file.
 
 ### Option 2: Build from Source
 
@@ -145,10 +145,8 @@ Then open `chrome://extensions` (or `edge://extensions`), enable **Developer mod
 | `npm run dev:edge` | Start WXT dev server for Microsoft Edge |
 | `npm run build` | Production build for Chrome (`.output/chrome-mv3`) |
 | `npm run build:edge` | Production build for Edge (`.output/edge-mv3`) |
-| `npm run zip` | Package Chrome sideload archive (`.output/glossa-<version>-chrome.zip`) |
-| `npm run zip:edge` | Package Edge sideload archive (`.output/glossa-<version>-edge.zip`) |
-| `GLOSSA_STORE_RELEASE=1 npm run zip` | Package Chrome Web Store archive (strips dev `manifest.key`) |
-| `GLOSSA_STORE_RELEASE=1 npm run zip:edge` | Package Edge Add-ons archive (strips dev `manifest.key`) |
+| `npm run zip` | Package Chrome extension archive (`.output/glossa-<version>-chrome.zip`) |
+| `npm run zip:edge` | Package Edge extension archive (`.output/glossa-<version>-edge.zip`) |
 | `npm run typecheck` | Run strict TypeScript typechecking (`tsc --noEmit`) |
 | `npm test` | Run Vitest unit &amp; integration test suite |
 | `npm run test:visual` | Run Playwright Chromium visual audit against `.output/chrome-mv3` |
