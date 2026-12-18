@@ -17,6 +17,7 @@ import type { OfflinePackId, PackRecord } from '../storage/db';
 export type { RoutingPairDTO };
 
 export const LOOKUP_PORT_NAME = 'glossa-lookup';
+export const PENDING_POPUP_LOOKUP_KEY = 'glossa_pending_popup_lookup_v1';
 
 export type PortClientMessage =
   | { type: 'LOOKUP_START'; requestId: string; payload: LookupRequest }
@@ -56,10 +57,10 @@ export type RpcRequest =
   | { type: 'LIST_PROVIDERS' }
   | { type: 'LIST_ROUTING_PAIRS' }
   | { type: 'CHECK_PROVIDER_HEALTH'; providerId: string }
-  | { type: 'VOCAB_LIST'; filter?: { query?: string; lang?: ConcreteLang; tag?: string } }
-  | { type: 'VOCAB_UPSERT'; item: Partial<VocabularyItem> & { term: string; sourceLang: ConcreteLang; targetLang: ConcreteLang; savedSenses: VocabularyItem['savedSenses'] } }
+  | { type: 'VOCAB_LIST'; filter?: { query?: string; lang?: ConcreteLang } }
+  | { type: 'VOCAB_UPSERT'; item: { term: string; sourceLang: ConcreteLang; createdAt?: number } }
   | { type: 'VOCAB_DELETE'; id: string }
-  | { type: 'VOCAB_EXPORT'; format: 'json' | 'csv' | 'anki' }
+  | { type: 'VOCAB_EXPORT'; format: 'json' | 'csv' | 'anki'; targetLang?: ConcreteLang }
   | { type: 'VOCAB_IMPORT_JSON'; content: string }
   | { type: 'SPEAK_TTS'; text: string; lang: ConcreteLang; rate: number }
   | { type: 'PLAY_AUDIO_URL'; url: string }
@@ -78,7 +79,7 @@ export type RpcRequest =
   | { type: 'OPEN_SETTINGS'; tab?: string }
   | { type: 'OFFSCREEN_BUILTIN_AI'; payload: BuiltInBridgeRequest }
   | { type: 'OFFSCREEN_PLAY_AUDIO'; url: string }
-  | { type: 'CONTENT_TRIGGER_LOOKUP' }
+  | { type: 'CONTENT_TRIGGER_LOOKUP'; selectionText?: string }
   | { type: 'CONTENT_BUILTIN_AI'; payload: BuiltInBridgeRequest };
 
 export type RpcResponseMap = {

@@ -73,20 +73,7 @@ export function encodePayloadToShards(payload: SyncPayload): {
   totalBytes: number;
   etag: string;
 } {
-  const compact: SyncPayload = {
-    ...payload,
-    items: payload.items.map((item) => ({
-      ...item,
-      // Trim verbose examples only if overly long while preserving definitions
-      savedSenses: item.savedSenses.slice(0, 4).map((s) => ({
-        ...s,
-        glosses: s.glosses.slice(0, 4),
-        examples: s.examples?.slice(0, 1),
-      })),
-    })),
-  };
-
-  const jsonBytes = strToU8(JSON.stringify(compact));
+  const jsonBytes = strToU8(JSON.stringify(payload));
   const compressed = deflateSync(jsonBytes, { level: 9 });
   const encoded = bytesToBase64(compressed);
 

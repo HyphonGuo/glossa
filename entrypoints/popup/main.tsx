@@ -8,6 +8,7 @@ import { createRoot } from 'react-dom/client';
 import '../../src/ui/styles/extension-pages.css';
 import {
   LOOKUP_PORT_NAME,
+  PENDING_POPUP_LOOKUP_KEY,
   sendRpc,
   type PortServerMessage,
 } from '../../src/core/messaging';
@@ -41,28 +42,6 @@ function PopupApp() {
   useResolvedDarkMode(settings.theme, true);
 
   useEffect(() => {
-    void sendRpc({ type: 'GET_SETTINGS' })
-      .then((s) => {
-        setSettings(s);
-        if (!userToggledModeRef.current) {
-          setSelectedMode(s.defaultMode);
-        }
-      })
-      .catch(() => {});
-
-    chrome.tabs?.query({ active: true, currentWindow: true }, (tabs) => {
-      const rawUrl = tabs[0]?.url;
-      if (!rawUrl) return;
-      try {
-        const u = new URL(rawUrl);
-        if (u.protocol === 'http:' || u.protocol === 'https:') {
-          setActiveDomain(u.hostname.toLowerCase());
-        }
-      } catch {
-        // Ignore chrome:// URLs
-      }
-    });
-
     const port = chrome.runtime.connect({ name: LOOKUP_PORT_NAME });
     port.onMessage.addListener((rawMsg: unknown) => {
       const msg = rawMsg as PortServerMessage;
@@ -87,6 +66,80 @@ function PopupApp() {
       }
     });
     portRef.current = port;
+
+    const params = new URLSearchParams(window.location.search);
+    const urlQuery = (params.get('q') ?? '').trim();
+    const isStandalone = params.get('standalone') === '1';
+
+    void (async () => {
+      let loadedSettings = DEFAULT_USER_SETTINGS;
+      try {
+        loadedSettings = await sendRpc({ type: 'GET_SETTINGS' });
+        setSettings(loadedSettings);
+        if (!userToggledModeRef.current) {
+          setSelectedMode(loadedSettings.defaultMode);
+        }
+      } catch {
+        // Fallback to defaults
+      }
+
+      let initialText = urlQuery;
+      if (!initialText && chrome.storage?.session) {
+        try {
+          const res = await chrome.storage.session.get(PENDING_POPUP_LOOKUP_KEY);
+          const pending = res[PENDING_POPUP_LOOKUP_KEY] as
+            | { text?: string; timestamp?: number }
+            | undefined;
+          await chrome.storage.session.remove(PENDING_POPUP_LOOKUP_KEY);
+          if (
+            pending?.text &&
+            typeof pending.timestamp === 'number' &&
+            Date.now() - pending.timestamp < 15_000
+          ) {
+            initialText = pending.text.trim();
+          }
+        } catch {
+          // Ignore session storage unavailability
+        }
+      }
+
+      if (initialText) {
+        setQuery(initialText);
+        const reqId = `popup-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        reqIdRef.current = reqId;
+        setLoading(true);
+        setError(null);
+        port.postMessage({
+          type: 'LOOKUP_START',
+          requestId: reqId,
+          payload: {
+            requestId: reqId,
+            text: initialText,
+            modeOverride: loadedSettings.defaultMode,
+            windowCapabilities: {
+              hasBuiltInTranslator: hasWindowBuiltInTranslator(),
+              hasBuiltInDetector: true,
+            },
+          },
+        });
+      }
+    })();
+
+    if (!isStandalone) {
+      chrome.tabs?.query({ active: true, currentWindow: true }, (tabs) => {
+        const rawUrl = tabs[0]?.url;
+        if (!rawUrl) return;
+        try {
+          const u = new URL(rawUrl);
+          if (u.protocol === 'http:' || u.protocol === 'https:') {
+            setActiveDomain(u.hostname.toLowerCase());
+          }
+        } catch {
+          // Ignore chrome:// URLs
+        }
+      });
+    }
+
     return () => port.disconnect();
   }, []);
 
@@ -196,10 +249,7 @@ function PopupApp() {
       type: 'VOCAB_UPSERT',
       item: {
         term: entry.headword,
-        reading: entry.reading || entry.phonetics[0]?.text,
         sourceLang: entry.sourceLang,
-        targetLang: entry.targetLang,
-        savedSenses: entry.senses,
       },
     });
     setResponse({ ...response, savedItem: saved });

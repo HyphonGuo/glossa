@@ -664,19 +664,14 @@ Supports standard Yomitan / Yomichan `.zip` dictionary & enrichment archives imp
 
 ### 9.1 `VocabularyItem` Model
 
-Only words with dictionary definitions (`savedSenses.length > 0`) can be saved to Vocabulary; translated phrases/sentences cannot be saved, and neither browsing URLs nor context sentences are recorded.
+Vocabulary stores strictly minimal word records (headword + source language + sync metadata). Dictionary meanings, phonetics, and examples are looked up lazily on demand in whichever target language the user chooses on the Vocabulary page.
 
 ```typescript
 export interface VocabularyItem {
-  id: string;                        // UUID v7 / ULID
+  id: string;                        // deterministic natural key: `${sourceLang}:${normalizedTerm}`
   term: string;                      // dictionary headword
-  normalizedTerm: string;            // lowercased EN / normalized ZH / lemma JA
-  reading?: string;                  // Pinyin, Kana, or IPA
+  normalizedTerm: string;            // lowercased EN / trimmed ZH / lemma JA
   sourceLang: ConcreteLang;
-  targetLang: ConcreteLang;
-
-  savedSenses: Sense[];              // non-empty dictionary definitions
-  tags: string[];                    // deduplicated lowercase tags
 
   // Sync & conflict-resolution metadata
   createdAt: number;                 // UTC epoch ms
@@ -693,7 +688,7 @@ All dictionary and enrichment tables are **100% provider-agnostic**; upstream fo
 ```typescript
 // Database: "GlossaDB", version 1 (provider-agnostic per-language tables + pack-scoped enrichments)
 {
-  vocabulary:       'id, [normalizedTerm+sourceLang], sourceLang, updatedAt, deletedAt, *tags',
+  vocabulary:       'id, [normalizedTerm+sourceLang], sourceLang, updatedAt, deletedAt',
   dictionary_packs: 'packId, status, origin, category, [sourceLang+targetLang], priority',
   dict_en:          '++id, [packId+wordLower], packId, wordLower, lemma',
   dict_zh:          '++id, [packId+headword], packId, headword',
@@ -709,9 +704,9 @@ All dictionary and enrichment tables are **100% provider-agnostic**; upstream fo
 
 ### 9.3 Export & Import Formats
 
-- **JSON (Lossless):** Full `VocabularyItem[]` + schema version (`glossa_export_v1`), preserving words, readings, dictionary senses, and tags. Excludes all secrets.
-- **CSV (Spreadsheet):** UTF-8 with BOM (`\uFEFF`), RFC-4180 escaped columns (`term, reading, source_lang, target_lang, definition, tags, created_at`).
-- **Anki Export:** Generates clean UTF-8 TSV with Anki header directives (`#separator:tab`, `#html:false`, `#tags column:5`) mapping `Front`, `Reading/Phonetic`, `Back (Definition)`, `Source Lang`, `Tags`.
+- **JSON (Lossless):** Minimal `VocabularyItem[]` (`schemaVersion: 2`), supporting import of both v1 and v2 exports. Excludes all secrets.
+- **CSV (Spreadsheet):** UTF-8 with BOM (`\uFEFF`), RFC-4180 escaped columns (`term, reading, source_lang, target_lang, definition, created_at`) with definitions resolved on demand in the chosen Target Language.
+- **Anki Export:** Generates clean UTF-8 TSV with Anki header directives (`#separator:tab`, `#html:false`, `#tags column:5`) resolving definitions for the chosen Target Language.
 
 ---
 

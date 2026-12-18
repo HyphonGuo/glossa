@@ -178,7 +178,7 @@ export class GlossaDB extends Dexie {
     super(name);
     this.version(1).stores({
       vocabulary:
-        'id, [normalizedTerm+sourceLang], sourceLang, updatedAt, deletedAt, *tags',
+        'id, [normalizedTerm+sourceLang], sourceLang, updatedAt, deletedAt',
       dictionary_packs: 'packId, status, origin, category, [sourceLang+targetLang], priority',
       dict_en: '++id, [packId+wordLower], packId, wordLower, lemma',
       dict_zh: '++id, [packId+headword], packId, headword',

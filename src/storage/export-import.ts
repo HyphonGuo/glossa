@@ -1,9 +1,27 @@
-import type { ConcreteLang, VocabularyItem } from '../core/models';
+import type { ConcreteLang, DictionaryEntry, VocabularyItem } from '../core/models';
+import { formatPosForSourceLang } from '../linguistics/pos';
 
 export interface GlossaExportEnvelope {
-  schemaVersion: 1;
+  schemaVersion: 2;
   exportedAt: string;
   items: VocabularyItem[];
+}
+
+export interface ResolvedExportEntry {
+  reading?: string;
+  definition: string;
+}
+
+export function formatEntryForExport(entry?: DictionaryEntry): ResolvedExportEntry {
+  if (!entry) return { definition: '' };
+  const reading = entry.reading || entry.phonetics[0]?.text;
+  const defs = entry.senses
+    .flatMap((s) => {
+      const pos = s.partOfSpeech ? formatPosForSourceLang(s.partOfSpeech, entry.sourceLang) : '';
+      return s.glosses.map((g) => (pos ? `[${pos}] ${g}` : g));
+    })
+    .slice(0, 4);
+  return { reading, definition: defs.join('; ') };
 }
 
 export function exportVocabularyJson(items: VocabularyItem[]): {
@@ -13,7 +31,7 @@ export function exportVocabularyJson(items: VocabularyItem[]): {
 } {
   const active = items.filter((i) => i.deletedAt === null);
   const envelope: GlossaExportEnvelope = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     exportedAt: new Date().toISOString(),
     items: active,
   };
@@ -32,42 +50,31 @@ function escapeCsvCell(value: string | undefined): string {
   return s;
 }
 
-function primaryDefinition(item: VocabularyItem): string {
-  const defs = item.savedSenses
-    .flatMap((s) => s.glosses.map((g) => (s.partOfSpeech ? `[${s.partOfSpeech}] ${g}` : g)))
-    .slice(0, 4);
-  return defs.join('; ');
-}
-
-export function exportVocabularyCsv(items: VocabularyItem[]): {
+export function exportVocabularyCsv(
+  items: VocabularyItem[],
+  targetLang: ConcreteLang,
+  resolved: Record<string, ResolvedExportEntry> = {},
+): {
   filename: string;
   mimeType: string;
   content: string;
 } {
   const active = items.filter((i) => i.deletedAt === null);
-  const header = [
-    'term',
-    'reading',
-    'source_lang',
-    'target_lang',
-    'definition',
-    'tags',
-    'created_at',
-  ];
+  const header = ['term', 'reading', 'source_lang', 'target_lang', 'definition', 'created_at'];
 
-  const rows = active.map((i) =>
-    [
+  const rows = active.map((i) => {
+    const meta = resolved[i.id];
+    return [
       i.term,
-      i.reading ?? '',
+      meta?.reading ?? '',
       i.sourceLang,
-      i.targetLang,
-      primaryDefinition(i),
-      i.tags.join(' '),
+      targetLang,
+      meta?.definition ?? '',
       new Date(i.createdAt).toISOString(),
     ]
       .map(escapeCsvCell)
-      .join(','),
-  );
+      .join(',');
+  });
 
   // UTF-8 BOM for clean Excel CJK opening
   return {
@@ -81,7 +88,10 @@ function escapeTsvCell(value: string | undefined): string {
   return (value ?? '').replace(/[\t\r\n]+/g, ' ').trim();
 }
 
-export function exportVocabularyAnkiTsv(items: VocabularyItem[]): {
+export function exportVocabularyAnkiTsv(
+  items: VocabularyItem[],
+  resolved: Record<string, ResolvedExportEntry> = {},
+): {
   filename: string;
   mimeType: string;
   content: string;
@@ -90,18 +100,12 @@ export function exportVocabularyAnkiTsv(items: VocabularyItem[]): {
   const directives = ['#separator:tab', '#html:false', '#tags column:5'];
 
   const rows = active.map((i) => {
-    const ankiTags = Array.from(
-      new Set([
-        'glossa',
-        i.sourceLang,
-        ...i.tags.map((t) => t.replace(/\s+/g, '_')),
-      ]),
-    ).join(' ');
-
+    const meta = resolved[i.id];
+    const ankiTags = `glossa ${i.sourceLang}`;
     return [
       i.term,
-      i.reading ?? '',
-      primaryDefinition(i),
+      meta?.reading ?? '',
+      meta?.definition ?? '',
       i.sourceLang,
       ankiTags,
     ]
@@ -119,27 +123,21 @@ export function exportVocabularyAnkiTsv(items: VocabularyItem[]): {
 const VALID_LANGS = new Set<ConcreteLang>(['en', 'zh-Hans', 'ja']);
 
 export function parseVocabularyImportJson(rawContent: string): {
-  validItems: Array<
-    Partial<VocabularyItem> & {
-      term: string;
-      sourceLang: ConcreteLang;
-      targetLang: ConcreteLang;
-      savedSenses: VocabularyItem['savedSenses'];
-    }
-  >;
+  validItems: Array<{
+    term: string;
+    sourceLang: ConcreteLang;
+    createdAt?: number;
+  }>;
   skipped: number;
 } {
-  const parsed = JSON.parse(rawContent) as Partial<GlossaExportEnvelope> | VocabularyItem[];
+  const parsed = JSON.parse(rawContent) as Partial<{ items: unknown[] }> | unknown[];
   const rawList = Array.isArray(parsed) ? parsed : Array.isArray(parsed.items) ? parsed.items : [];
 
-  const validItems: Array<
-    Partial<VocabularyItem> & {
-      term: string;
-      sourceLang: ConcreteLang;
-      targetLang: ConcreteLang;
-      savedSenses: VocabularyItem['savedSenses'];
-    }
-  > = [];
+  const validItems: Array<{
+    term: string;
+    sourceLang: ConcreteLang;
+    createdAt?: number;
+  }> = [];
   let skipped = 0;
 
   for (const row of rawList) {
@@ -147,33 +145,21 @@ export function parseVocabularyImportJson(rawContent: string): {
       skipped++;
       continue;
     }
-    const term = typeof row.term === 'string' ? row.term.trim() : '';
-    const sourceLang = VALID_LANGS.has(row.sourceLang as ConcreteLang)
-      ? (row.sourceLang as ConcreteLang)
+    const obj = row as Record<string, unknown>;
+    const term = typeof obj.term === 'string' ? obj.term.trim() : '';
+    const sourceLang = VALID_LANGS.has(obj.sourceLang as ConcreteLang)
+      ? (obj.sourceLang as ConcreteLang)
       : null;
-    const targetLang = VALID_LANGS.has(row.targetLang as ConcreteLang)
-      ? (row.targetLang as ConcreteLang)
-      : 'zh-Hans';
-    const savedSenses = Array.isArray(row.savedSenses)
-      ? row.savedSenses.filter(
-          (s) => s && typeof s === 'object' && Array.isArray(s.glosses) && s.glosses.length > 0,
-        )
-      : [];
 
-    if (!term || !sourceLang || savedSenses.length === 0) {
+    if (!term || !sourceLang) {
       skipped++;
       continue;
     }
 
     validItems.push({
-      id: typeof row.id === 'string' ? row.id : undefined,
       term,
       sourceLang,
-      targetLang,
-      reading: typeof row.reading === 'string' ? row.reading : undefined,
-      savedSenses,
-      tags: Array.isArray(row.tags) ? row.tags.filter((t): t is string => typeof t === 'string') : [],
-      createdAt: typeof row.createdAt === 'number' ? row.createdAt : undefined,
+      createdAt: typeof obj.createdAt === 'number' ? obj.createdAt : undefined,
     });
   }
 

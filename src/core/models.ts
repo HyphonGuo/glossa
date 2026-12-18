@@ -139,16 +139,11 @@ export interface TranslationResult {
 }
 
 export interface VocabularyItem {
+  /** Deterministic natural key: `${sourceLang}:${normalizedTerm}` */
   id: string;
   term: string;
   normalizedTerm: string;
-  reading?: string;
   sourceLang: ConcreteLang;
-  targetLang: ConcreteLang;
-
-  /** Dictionary senses (required — only dictionary entries can be saved to vocabulary) */
-  savedSenses: Sense[];
-  tags: string[];
 
   createdAt: number;
   updatedAt: number;

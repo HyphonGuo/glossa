@@ -13,45 +13,16 @@ function compareLww(a: VocabularyItem, b: VocabularyItem): number {
   return a.deviceId.localeCompare(b.deviceId);
 }
 
-function mergeTags(
-  local: VocabularyItem,
-  remote: VocabularyItem,
-  lastSyncedAt: number,
-): string[] {
-  const localChangedSinceSync = local.updatedAt > lastSyncedAt;
-  const remoteChangedSinceSync = remote.updatedAt > lastSyncedAt;
-
-  // Concurrent modification on both devices -> lossless set-union
-  if (localChangedSinceSync && remoteChangedSinceSync) {
-    return Array.from(new Set([...local.tags, ...remote.tags])).sort();
-  }
-
-  // Only one side changed since last sync -> preserve intentional tag removal
-  if (localChangedSinceSync && !remoteChangedSinceSync) {
-    return Array.from(new Set(local.tags)).sort();
-  }
-  if (remoteChangedSinceSync && !localChangedSinceSync) {
-    return Array.from(new Set(remote.tags)).sort();
-  }
-
-  // Tie / initial merge without prior sync watermark -> set-union
-  return Array.from(new Set([...local.tags, ...remote.tags])).sort();
-}
-
 export function mergeTwoItems(
   local: VocabularyItem,
   remote: VocabularyItem,
-  lastSyncedAt: number,
 ): VocabularyItem {
   const cmp = compareLww(local, remote);
   const winner = cmp >= 0 ? local : remote;
 
-  const mergedTags = mergeTags(local, remote, lastSyncedAt);
-
   return {
     ...winner,
     createdAt: Math.min(local.createdAt, remote.createdAt),
-    tags: mergedTags,
   };
 }
 
@@ -61,12 +32,11 @@ export function mergeTwoItems(
  *  - Reconciles independent offline duplicates sharing `[normalizedTerm, sourceLang]`
  *  - Applies UTC `updatedAt` LWW with deterministic `deviceId` tie-breaker
  *  - Respects `deletedAt` tombstones and resurrections
- *  - Applies tag set-union on concurrent edits
  */
 export function mergeVocabularySets(
   localItems: VocabularyItem[],
   remoteItems: VocabularyItem[],
-  lastSyncedAt = 0,
+  _lastSyncedAt = 0,
   nowMs = Date.now(),
 ): MergeResult {
   const byId = new Map<string, VocabularyItem>();
@@ -78,7 +48,7 @@ export function mergeVocabularySets(
     const loc = localById.get(id);
     const rem = remoteById.get(id);
     if (loc && rem) {
-      byId.set(id, mergeTwoItems(loc, rem, lastSyncedAt));
+      byId.set(id, mergeTwoItems(loc, rem));
     } else if (loc) {
       byId.set(id, loc);
     } else if (rem) {
@@ -97,7 +67,6 @@ export function mergeVocabularySets(
       continue;
     }
 
-    // Keep the item with earlier createdAt (or lexicographically smaller ID) as canonical
     const keepExisting =
       existing.createdAt !== item.createdAt
         ? existing.createdAt < item.createdAt
@@ -105,7 +74,7 @@ export function mergeVocabularySets(
     const canonical = keepExisting ? existing : item;
     const duplicate = keepExisting ? item : existing;
 
-    const combined = mergeTwoItems(canonical, duplicate, 0);
+    const combined = mergeTwoItems(canonical, duplicate);
     combined.id = canonical.id;
     combined.deletedAt = null;
     combined.updatedAt = Math.max(canonical.updatedAt, duplicate.updatedAt);
@@ -146,7 +115,7 @@ function setsEqual(a: VocabularyItem[], b: VocabularyItem[]): boolean {
       itemA.updatedAt !== itemB.updatedAt ||
       itemA.deletedAt !== itemB.deletedAt ||
       itemA.deviceId !== itemB.deviceId ||
-      itemA.tags.join(',') !== itemB.tags.join(',')
+      itemA.term !== itemB.term
     ) {
       return false;
     }

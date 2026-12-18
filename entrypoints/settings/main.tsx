@@ -1179,7 +1179,13 @@ function SettingsPage() {
                   <label className="font-semibold text-[var(--gl-fg)]">Active Sync Tier</label>
                   <span className="text-[11px] text-[var(--gl-fg-muted)]">
                     {syncStatus?.lastSyncedAt
-                      ? `Last synced ${new Date(syncStatus.lastSyncedAt).toLocaleString()}`
+                      ? `Last synced ${new Date(syncStatus.lastSyncedAt).toLocaleString('en-US', {
+                          year: 'numeric',
+                          month: 'short',
+                          day: 'numeric',
+                          hour: 'numeric',
+                          minute: '2-digit',
+                        })}`
                       : 'Not synced yet'}
                   </span>
                 </div>

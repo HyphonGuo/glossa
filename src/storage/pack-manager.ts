@@ -171,7 +171,7 @@ export class DictionaryPackManager {
 
     const record: PackRecord = {
       packId,
-      title: patch.title ?? prev?.title ?? spec?.title ?? packId,
+      title: patch.title ?? spec?.title ?? prev?.title ?? packId,
       origin: 'catalog',
       category: spec?.category ?? prev?.category ?? 'dictionary',
       sourceLang: spec?.sourceBase ?? prev?.sourceLang ?? 'en',

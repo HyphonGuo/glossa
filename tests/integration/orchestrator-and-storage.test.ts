@@ -405,43 +405,46 @@ describe('Offline Dictionaries, Yomitan Import, Vocabulary & Export', () => {
     expect(deletedFreq).toBe(0);
   });
 
-  it('enforces dictionary-only vocabulary saves without context sentences/URLs and supports JSON/CSV/Anki export', async () => {
-    // Translated/empty-definition entries must be rejected
+  it('stores minimal vocabulary records with deterministic natural-key IDs and supports lazy-resolved JSON/CSV/Anki export', async () => {
     await expect(
       vocabRepo.upsert({
-        term: 'hello world',
+        term: '   ',
         sourceLang: 'en',
-        targetLang: 'zh-Hans',
-        savedSenses: [],
       }),
-    ).rejects.toThrow(/dictionary entries/i);
+    ).rejects.toThrow(/empty/i);
 
     const saved = await vocabRepo.upsert({
-      term: 'ephemeral',
-      reading: '/ɪˈfemərəl/',
+      term: 'Ephemeral',
       sourceLang: 'en',
-      targetLang: 'zh-Hans',
-      savedSenses: [{ id: 's1', partOfSpeech: 'a.', glosses: ['短暂的'] }],
-      tags: ['gre'],
     });
+    expect(saved.id).toBe('en:ephemeral');
+    expect(saved.normalizedTerm).toBe('ephemeral');
+    expect('savedSenses' in saved).toBe(false);
+    expect('tags' in saved).toBe(false);
+    expect('targetLang' in saved).toBe(false);
     expect('contextSentence' in saved).toBe(false);
     expect('sourceUrl' in saved).toBe(false);
 
     const all = await vocabRepo.list();
+    const resolved = {
+      [saved.id]: { reading: '/ɪˈfemərəl/', definition: '[adj] 短暂的' },
+    };
     const jsonExp = exportVocabularyJson(all);
-    const csvExp = exportVocabularyCsv(all);
-    const ankiExp = exportVocabularyAnkiTsv(all);
+    const csvExp = exportVocabularyCsv(all, 'zh-Hans', resolved);
+    const ankiExp = exportVocabularyAnkiTsv(all, resolved);
 
     expect(csvExp.content.startsWith('\uFEFF')).toBe(true);
     expect(csvExp.content).not.toContain('context_sentence');
     expect(csvExp.content).not.toContain('source_url');
-    expect(csvExp.content).toContain('ephemeral');
+    expect(csvExp.content).toContain('Ephemeral');
+    expect(csvExp.content).toContain('[adj] 短暂的');
     expect(ankiExp.content).toContain('#separator:tab');
-    expect(ankiExp.content).toContain('ephemeral\t/ɪˈfemərəl/\t[a.] 短暂的\ten\tglossa en gre');
+    expect(ankiExp.content).toContain('Ephemeral\t/ɪˈfemərəl/\t[adj] 短暂的\ten\tglossa en');
 
     const reparsed = parseVocabularyImportJson(jsonExp.content);
     expect(reparsed.validItems).toHaveLength(1);
-    expect(reparsed.validItems[0]?.term).toBe('ephemeral');
+    expect(reparsed.validItems[0]?.term).toBe('Ephemeral');
+    expect(reparsed.validItems[0]?.sourceLang).toBe('en');
   });
 });
 
@@ -476,8 +479,6 @@ describe('LookupOrchestrator Routing, Monolingual Mode, Temporary Language Switc
     await vocabRepo.upsert({
       term: 'pragmatic',
       sourceLang: 'en',
-      targetLang: 'zh-Hans',
-      savedSenses: [{ id: 's1', partOfSpeech: 'a.', glosses: ['务实的'] }],
     });
 
     registry.register(new StandardizedOfflineDictionaryProvider(() => db));

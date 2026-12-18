@@ -1,11 +1,10 @@
-import type { ConcreteLang, Sense, VocabularyItem } from '../core/models';
+import type { ConcreteLang, VocabularyItem } from '../core/models';
 import { getOrCreateDeviceId } from '../core/settings';
 import { getDb, type GlossaDB } from './db';
 
 export interface VocabFilter {
   query?: string;
   lang?: ConcreteLang;
-  tag?: string;
   includeDeleted?: boolean;
 }
 
@@ -15,11 +14,8 @@ export function normalizeVocabTerm(term: string, lang: ConcreteLang): string {
   return trimmed;
 }
 
-function generateId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return `v-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+export function makeVocabId(normalizedTerm: string, lang: ConcreteLang): string {
+  return `${lang}:${normalizedTerm}`;
 }
 
 export class VocabularyRepo {
@@ -55,12 +51,15 @@ export class VocabularyRepo {
     );
 
     for (const key of keys) {
-      const match = await db.vocabulary
+      const byId = await db.vocabulary.get(makeVocabId(key, sourceLang));
+      if (byId && byId.deletedAt === null) return byId;
+
+      const byIndex = await db.vocabulary
         .where('[normalizedTerm+sourceLang]')
         .equals([key, sourceLang])
         .filter((item) => item.deletedAt === null)
         .first();
-      if (match) return match;
+      if (byIndex) return byIndex;
     }
 
     return undefined;
@@ -76,18 +75,12 @@ export class VocabularyRepo {
     if (filter.lang) {
       items = items.filter((i) => i.sourceLang === filter.lang);
     }
-    if (filter.tag) {
-      const t = filter.tag.toLowerCase();
-      items = items.filter((i) => i.tags.includes(t));
-    }
     if (filter.query) {
       const q = filter.query.trim().toLowerCase();
       items = items.filter(
         (i) =>
           i.term.toLowerCase().includes(q) ||
-          (i.reading?.toLowerCase().includes(q) ?? false) ||
-          i.tags.some((t) => t.includes(q)) ||
-          i.savedSenses.some((s) => s.glosses.some((g) => g.toLowerCase().includes(q))),
+          i.normalizedTerm.toLowerCase().includes(q),
       );
     }
 
@@ -95,59 +88,43 @@ export class VocabularyRepo {
     return items;
   }
 
-  async upsert(
-    input: Partial<VocabularyItem> & {
-      term: string;
-      sourceLang: ConcreteLang;
-      targetLang: ConcreteLang;
-      savedSenses: Sense[];
-    },
-  ): Promise<VocabularyItem> {
-    const validSenses = (input.savedSenses ?? []).filter(
-      (s) => Array.isArray(s.glosses) && s.glosses.some((g) => g.trim().length > 0),
-    );
-    if (validSenses.length === 0) {
-      throw new Error('Only dictionary entries with definitions can be saved to vocabulary.');
+  async upsert(input: {
+    term: string;
+    sourceLang: ConcreteLang;
+    createdAt?: number;
+  }): Promise<VocabularyItem> {
+    const cleanTerm = input.term.trim();
+    if (!cleanTerm) {
+      throw new Error('Vocabulary term cannot be empty.');
     }
 
     const db = this.dbProvider();
     const deviceId = await getOrCreateDeviceId();
     const now = Date.now();
-    const normalizedTerm = normalizeVocabTerm(input.term, input.sourceLang);
+    const normalizedTerm = normalizeVocabTerm(cleanTerm, input.sourceLang);
+    const id = makeVocabId(normalizedTerm, input.sourceLang);
 
-    let existing: VocabularyItem | undefined;
-    if (input.id) {
-      existing = await db.vocabulary.get(input.id);
-    }
-    if (!existing) {
-      existing = await db.vocabulary
+    const existing =
+      (await db.vocabulary.get(id)) ??
+      (await db.vocabulary
         .where('[normalizedTerm+sourceLang]')
         .equals([normalizedTerm, input.sourceLang])
-        .first();
-    }
-
-    const cleanTags = Array.from(
-      new Set(
-        (input.tags ?? existing?.tags ?? [])
-          .map((t) => t.trim().toLowerCase())
-          .filter(Boolean),
-      ),
-    ).sort();
+        .first());
 
     const record: VocabularyItem = {
-      id: existing?.id ?? input.id ?? generateId(),
-      term: input.term.trim(),
+      id,
+      term: cleanTerm,
       normalizedTerm,
-      reading: input.reading ?? existing?.reading,
       sourceLang: input.sourceLang,
-      targetLang: input.targetLang,
-      savedSenses: validSenses,
-      tags: cleanTags,
       createdAt: existing?.createdAt ?? input.createdAt ?? now,
       updatedAt: Math.max(now, (existing?.updatedAt ?? 0) + 1),
       deletedAt: null,
       deviceId,
     };
+
+    if (existing && existing.id !== id) {
+      await db.vocabulary.delete(existing.id);
+    }
 
     await db.vocabulary.put(record);
     this.notifyMutation();

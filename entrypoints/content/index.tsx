@@ -136,6 +136,25 @@ export default defineContentScript({
       return port;
     }
 
+    function postToPort(message: unknown): void {
+      try {
+        ensurePort().postMessage(message);
+      } catch {
+        // Recover seamlessly if the previous port disconnected across a Service Worker restart
+        lookupPort = null;
+        try {
+          ensurePort().postMessage(message);
+        } catch {
+          state = {
+            ...state,
+            loading: false,
+            errorMessage: 'Extension reconnecting — please try again.',
+          };
+          rerender();
+        }
+      }
+    }
+
     function dispatchLookup(opts: {
       text?: string;
       contextSentence?: string;
@@ -150,7 +169,6 @@ export default defineContentScript({
       if (!text) return;
 
       const reqId = `req-${Date.now()}-${++reqCounter}`;
-      const port = ensurePort();
 
       // Fresh selections always reset temporary hover language overrides back to auto + saved default
       const nextTempSource = opts.isFreshSelection
@@ -170,7 +188,7 @@ export default defineContentScript({
         : opts.modeOverride ?? state.tempMode;
 
       if (activeRequestId) {
-        port.postMessage({ type: 'LOOKUP_CANCEL', requestId: activeRequestId });
+        postToPort({ type: 'LOOKUP_CANCEL', requestId: activeRequestId });
       }
       activeRequestId = reqId;
       const keepPrev =
@@ -194,7 +212,7 @@ export default defineContentScript({
       };
       rerender();
 
-      port.postMessage({
+      postToPort({
         type: 'LOOKUP_START',
         requestId: reqId,
         payload: {
@@ -215,7 +233,11 @@ export default defineContentScript({
 
     function closePopover() {
       if (activeRequestId && lookupPort) {
-        lookupPort.postMessage({ type: 'LOOKUP_CANCEL', requestId: activeRequestId });
+        try {
+          lookupPort.postMessage({ type: 'LOOKUP_CANCEL', requestId: activeRequestId });
+        } catch {
+          lookupPort = null;
+        }
         activeRequestId = '';
       }
       state = {
@@ -262,6 +284,7 @@ export default defineContentScript({
 
     const ui = await createShadowRootUi(ctx, {
       name: 'glossa-popover',
+      anchor: () => document.documentElement,
       position: 'overlay',
       zIndex: 2147483647,
       isolateEvents: ['keydown', 'keyup', 'keypress', 'mousedown', 'click'],
@@ -279,25 +302,51 @@ export default defineContentScript({
     });
     ui.mount();
 
-    function triggerFromCurrentSelection(forceOpen = false) {
-      if (isSiteDisabled() && !forceOpen) return;
-      const sel = window.getSelection();
-      if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
+    let lastContextPoint = { x: Math.round(window.innerWidth / 2), y: 120 };
 
-      const text = sel.toString().trim();
-      if (!text || text.length > 2000) return;
+    function triggerFromCurrentSelection(forceOpen = false, fallbackText?: string): boolean {
+      if (isSiteDisabled() && !forceOpen) return false;
+      const sel = window.getSelection();
+      const hasRange = Boolean(sel && !sel.isCollapsed && sel.rangeCount > 0);
+      const selText = hasRange ? sel!.toString().trim() : '';
+      const text = selText || (forceOpen ? (fallbackText ?? '').trim() : '');
+      if (!text || text.length > 2000) return false;
 
       // Skip password inputs
       const activeEl = document.activeElement as HTMLInputElement | null;
-      if (activeEl?.tagName === 'INPUT' && activeEl.type === 'password') return;
+      if (activeEl?.tagName === 'INPUT' && activeEl.type === 'password') return false;
 
-      const range = sel.getRangeAt(0);
-      const rect = range.getBoundingClientRect();
-      if (rect.width === 0 && rect.height === 0) return;
+      let serializedRect: NonNullable<PopoverTriggerState['anchorRect']>;
+      if (hasRange) {
+        const rect = sel!.getRangeAt(0).getBoundingClientRect();
+        if (rect.width === 0 && rect.height === 0) {
+          if (!forceOpen) return false;
+          serializedRect = {
+            top: lastContextPoint.y,
+            left: lastContextPoint.x,
+            bottom: lastContextPoint.y,
+            right: lastContextPoint.x,
+            width: 0,
+            height: 0,
+          };
+        } else {
+          serializedRect = serializeRect(rect);
+        }
+      } else {
+        if (!forceOpen) return false;
+        serializedRect = {
+          top: lastContextPoint.y,
+          left: lastContextPoint.x,
+          bottom: lastContextPoint.y,
+          right: lastContextPoint.x,
+          width: 0,
+          height: 0,
+        };
+      }
 
-      const pageLang = getPageLang(sel.anchorNode);
-      const contextSentence = getBlockContext(sel.anchorNode, text, pageLang);
-      const serializedRect = serializeRect(rect);
+      const anchorNode = hasRange ? sel!.anchorNode : null;
+      const pageLang = getPageLang(anchorNode);
+      const contextSentence = anchorNode ? getBlockContext(anchorNode, text, pageLang) : text;
 
       if (forceOpen || settings.triggerMode === 'instant') {
         dispatchLookup({
@@ -320,7 +369,12 @@ export default defineContentScript({
         };
         rerender();
       }
+      return true;
     }
+
+    const onContextMenu = (evt: MouseEvent) => {
+      lastContextPoint = { x: evt.clientX, y: evt.clientY };
+    };
 
     const onMouseUp = (evt: MouseEvent) => {
       if (evt.button !== 0) return;
@@ -349,6 +403,7 @@ export default defineContentScript({
       }
     };
 
+    document.addEventListener('contextmenu', onContextMenu, true);
     document.addEventListener('mouseup', onMouseUp);
     document.addEventListener('mousedown', onMouseDown);
 
@@ -359,8 +414,8 @@ export default defineContentScript({
       sendResponse: (res: unknown) => void,
     ) => {
       if (msg.type === 'CONTENT_TRIGGER_LOOKUP') {
-        triggerFromCurrentSelection(true);
-        sendResponse({ ok: true });
+        const ok = triggerFromCurrentSelection(true, msg.selectionText);
+        sendResponse({ ok });
         return false;
       }
       if (msg.type === 'CONTENT_BUILTIN_AI') {
@@ -395,6 +450,7 @@ export default defineContentScript({
     chrome.storage.onChanged.addListener(onStorageChange);
 
     ctx.onInvalidated(() => {
+      document.removeEventListener('contextmenu', onContextMenu, true);
       document.removeEventListener('mouseup', onMouseUp);
       document.removeEventListener('mousedown', onMouseDown);
       chrome.runtime.onMessage.removeListener(onMessage);

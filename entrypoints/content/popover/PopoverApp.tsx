@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import {
   type ConcreteLang,
   type LookupMode,
@@ -85,6 +85,33 @@ export function PopoverApp({
   const dragOffset = useRef<{ dx: number; dy: number } | null>(null);
   const isDark = useResolvedDarkMode(theme, false);
 
+  // Promote the Shadow DOM root into the browser's Top Layer whenever visible so it always
+  // paints above host-page stacking contexts, sticky headers, z-index: 2147483647 overlays, and dialogs.
+  useLayoutEffect(() => {
+    if (!portalRootEl || state.phase === 'hidden') return;
+    const el = portalRootEl as HTMLDivElement & {
+      showPopover?: () => void;
+      hidePopover?: () => void;
+    };
+    if (typeof el.showPopover !== 'function') return;
+    try {
+      // Re-promote to the very top of the Top Layer on every open/re-selection
+      if (el.matches(':popover-open')) {
+        el.hidePopover?.();
+      }
+      el.showPopover();
+    } catch {
+      // Fallback safely to fixed z-index: 2147483647 if Top Layer is unavailable
+    }
+    return () => {
+      try {
+        if (el.matches(':popover-open')) el.hidePopover?.();
+      } catch {
+        // Ignore cleanup errors on detached nodes
+      }
+    };
+  }, [portalRootEl, state.phase, state.text, state.anchorRect?.top, state.anchorRect?.left]);
+
   useEffect(() => {
     if (state.phase === 'open' && state.anchorRect) {
       setPos(computeInitialPosition(state.anchorRect));
@@ -110,16 +137,11 @@ export function PopoverApp({
     }
 
     const entry = resp.dictionaryEntries[0]!;
-    const reading = entry.reading || entry.phonetics[0]?.text;
     const saved = await sendRpc({
       type: 'VOCAB_UPSERT',
       item: {
         term: entry.headword,
-        reading,
         sourceLang: entry.sourceLang,
-        targetLang: entry.targetLang,
-        savedSenses: entry.senses,
-        tags: [],
       },
     });
     onSavedStateChange(saved);
@@ -167,29 +189,39 @@ export function PopoverApp({
 
   if (state.phase === 'hidden') return null;
 
-  // Compact floating Azure Blue selection trigger icon
+  // Compact floating Azure Blue selection trigger icon (rendered in Top Layer)
   if (state.phase === 'icon' && state.anchorRect) {
     const iconLeft = Math.min(window.innerWidth - 38, Math.max(8, state.anchorRect.right + 6));
     const iconTop = Math.min(window.innerHeight - 38, Math.max(8, state.anchorRect.bottom + 4));
     return (
       <div
-        className={`glossa-root ${isDark ? 'dark' : ''}`}
+        ref={setPortalRootEl}
+        popover="manual"
+        className={`glossa-root glossa-top-layer ${isDark ? 'dark' : ''}`}
         data-tone-palette={tonePalette}
-        style={{ position: 'fixed', left: `${iconLeft}px`, top: `${iconTop}px`, pointerEvents: 'auto' }}
       >
-        <button
-          type="button"
-          onClick={onExpandFromIcon}
-          title="Look up with Glossa"
-          aria-label="Look up selection with Glossa"
+        <div
           style={{
-            background: 'linear-gradient(135deg, #0f8ce8 0%, #0062b0 100%)',
-            boxShadow: '0 6px 16px -4px rgba(0, 120, 212, 0.55)',
+            position: 'fixed',
+            left: `${iconLeft}px`,
+            top: `${iconTop}px`,
+            pointerEvents: 'auto',
           }}
-          className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-white/30 text-xs font-bold text-white transition-transform hover:scale-105 active:scale-95"
         >
-          G
-        </button>
+          <button
+            type="button"
+            onClick={onExpandFromIcon}
+            title="Look up with Glossa"
+            aria-label="Look up selection with Glossa"
+            style={{
+              background: 'linear-gradient(135deg, #0f8ce8 0%, #0062b0 100%)',
+              boxShadow: '0 6px 16px -4px rgba(0, 120, 212, 0.55)',
+            }}
+            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-white/30 text-xs font-bold text-white transition-transform hover:scale-105 active:scale-95"
+          >
+            G
+          </button>
+        </div>
       </div>
     );
   }
@@ -248,13 +280,9 @@ export function PopoverApp({
   return (
     <div
       ref={setPortalRootEl}
-      className={`glossa-root ${isDark ? 'dark' : ''}`}
+      popover="manual"
+      className={`glossa-root glossa-top-layer ${isDark ? 'dark' : ''}`}
       data-tone-palette={tonePalette}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        pointerEvents: 'none',
-      }}
     >
       <PortalContainerContext.Provider value={portalRootEl}>
         <div

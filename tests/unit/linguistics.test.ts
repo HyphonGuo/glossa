@@ -3,6 +3,7 @@ import { classifySelection, extractContextSentence } from '../../src/linguistics
 import { deinflectEn, parseEcdictExchange } from '../../src/linguistics/deinflect-en';
 import { deinflectJa, parseJotobaFurigana } from '../../src/linguistics/deinflect-ja';
 import { detectLanguage } from '../../src/linguistics/lang-detect';
+import { formatPosForSourceLang } from '../../src/linguistics/pos';
 import {
   formatToneMarkedPinyin,
   parsePinyin,
@@ -136,5 +137,43 @@ describe('English, Japanese & Chinese Linguistics', () => {
       ['xī', 1],
       ['ān', 1],
     ]);
+  });
+
+  it('formats POS badges in the entry source language (English, Chinese, Japanese)', () => {
+    // English source -> full lowercase English labels
+    expect(formatPosForSourceLang('n.', 'en')).toBe('noun');
+    expect(formatPosForSourceLang('vt.', 'en')).toBe('verb');
+    expect(formatPosForSourceLang('adj', 'en')).toBe('adjective');
+    expect(formatPosForSourceLang('adv', 'en')).toBe('adverb');
+
+    // Chinese source -> full Chinese POS names
+    expect(formatPosForSourceLang('noun', 'zh-Hans')).toBe('名词');
+    expect(formatPosForSourceLang('动', 'zh-Hans')).toBe('动词');
+    expect(formatPosForSourceLang('adj', 'zh-Hans')).toBe('形容词');
+    expect(formatPosForSourceLang('entry', 'zh-Hans')).toBe('释义');
+
+    // Japanese source -> authentic Japanese grammatical terms (including all Kaikki tags)
+    expect(formatPosForSourceLang('noun', 'ja')).toBe('名詞');
+    expect(formatPosForSourceLang('v1', 'ja')).toBe('一段動詞');
+    expect(formatPosForSourceLang('v5r', 'ja')).toBe('五段動詞');
+    expect(formatPosForSourceLang('adj-na', 'ja')).toBe('形容動詞');
+    expect(formatPosForSourceLang('adj_noun', 'ja')).toBe('形容動詞');
+    expect(formatPosForSourceLang('Na-adjective (keiyodoshi)', 'ja')).toBe('形容動詞');
+    expect(formatPosForSourceLang('Noun · Suru verb', 'ja')).toBe('名詞 · サ変動詞');
+    expect(formatPosForSourceLang('character', 'ja')).toBe('文字');
+    expect(formatPosForSourceLang('affix', 'ja')).toBe('接辞');
+
+    // Every single Kaikki tag localizes to non-ASCII script for JA and ZH
+    const allKaikkiTags = [
+      'abbrev', 'adj', 'adj_noun', 'adnominal', 'adv', 'affix', 'article', 'character',
+      'classifier', 'combining_form', 'conj', 'contraction', 'counter', 'det', 'interfix',
+      'intj', 'n', 'name', 'non-lemma', 'num', 'particle', 'phrase', 'postp', 'prefix',
+      'prep', 'pron', 'proverb', 'punct', 'romanization', 'suffix', 'syllable', 'symbol',
+      'unknown', 'v',
+    ];
+    for (const tag of allKaikkiTags) {
+      expect(formatPosForSourceLang(tag, 'ja')).not.toMatch(/^[a-z_-]+$/i);
+      expect(formatPosForSourceLang(tag, 'zh-Hans')).not.toMatch(/^[a-z_-]+$/i);
+    }
   });
 });

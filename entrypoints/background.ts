@@ -2,12 +2,15 @@ import { defineBackground } from 'wxt/utils/define-background';
 import { CircuitBreakerManager } from '../src/core/circuit-breaker';
 import {
   LOOKUP_PORT_NAME,
+  PENDING_POPUP_LOOKUP_KEY,
   type PortClientMessage,
   type PortServerMessage,
   type ProviderMetaDTO,
   type RpcRequest,
 } from '../src/core/messaging';
-import type { ConcreteLang } from '../src/core/models';
+import { isSameBaseLang, toBaseLang, type ConcreteLang, type DictionaryEntry } from '../src/core/models';
+import { deinflectEn } from '../src/linguistics/deinflect-en';
+import { deinflectJa } from '../src/linguistics/deinflect-ja';
 import { LookupOrchestrator } from '../src/core/orchestrator';
 import type { BuiltInBridgeRequest, BuiltInBridgeResponse } from '../src/core/provider-types';
 import { ProviderRegistry } from '../src/core/registry';
@@ -33,7 +36,9 @@ import {
   exportVocabularyAnkiTsv,
   exportVocabularyCsv,
   exportVocabularyJson,
+  formatEntryForExport,
   parseVocabularyImportJson,
+  type ResolvedExportEntry,
 } from '../src/storage/export-import';
 import { DictionaryPackManager } from '../src/storage/pack-manager';
 import { VocabularyRepo } from '../src/storage/vocabulary-repo';
@@ -122,8 +127,24 @@ function mapLangToTtsLocale(lang: ConcreteLang): string {
   return 'zh-CN';
 }
 
+function isValidTabId(tabId: unknown): tabId is number {
+  return typeof tabId === 'number' && Number.isInteger(tabId) && tabId >= 0;
+}
+
+function isLikelyNonInjectableUrl(rawUrl?: string): boolean {
+  if (!rawUrl) return true;
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return true;
+    if (/\.pdf$/i.test(u.pathname)) return true;
+  } catch {
+    return true;
+  }
+  return false;
+}
+
 async function getTabLangHint(tabId?: number): Promise<ConcreteLang | undefined> {
-  if (!tabId || !chrome.storage?.session) return undefined;
+  if (!isValidTabId(tabId) || !chrome.storage?.session) return undefined;
   const res = await chrome.storage.session.get(TAB_HINT_SESSION_KEY);
   const map = (res[TAB_HINT_SESSION_KEY] ?? {}) as Record<string, ConcreteLang>;
   return map[String(tabId)];
@@ -150,7 +171,7 @@ export default defineBackground(() => {
     tabHasBuiltIn?: boolean,
   ): Promise<BuiltInBridgeResponse> {
     // Path A: Try invoking directly in the content-script Window context if capable (HTTPS page)
-    if (preferredTabId && tabHasBuiltIn) {
+    if (isValidTabId(preferredTabId) && tabHasBuiltIn) {
       try {
         const res = (await chrome.tabs.sendMessage(preferredTabId, {
           type: 'CONTENT_BUILTIN_AI',
@@ -215,10 +236,97 @@ export default defineBackground(() => {
     }
   });
 
-  chrome.contextMenus?.onClicked.addListener((info, tab) => {
-    if (info.menuItemId === CONTEXT_MENU_ID && tab?.id) {
-      void chrome.tabs.sendMessage(tab.id, { type: 'CONTENT_TRIGGER_LOOKUP' }).catch(() => {});
+  let standalonePopupWindowId: number | null = null;
+
+  async function openPopupLookupFallback(selectionText: string, windowId?: number): Promise<void> {
+    const clean = selectionText.trim();
+    if (!clean) return;
+
+    // Persist pending query so toolbar popup picks it up immediately if openPopup succeeds
+    try {
+      await chrome.storage?.session?.set({
+        [PENDING_POPUP_LOOKUP_KEY]: { text: clean, timestamp: Date.now() },
+      });
+    } catch {
+      // Continue to URL query fallback
     }
+
+    // 1. Prefer native toolbar popup (auto-dismisses cleanly on blur)
+    if (typeof chrome.action?.openPopup === 'function') {
+      try {
+        const opts =
+          typeof windowId === 'number' && windowId >= 0 ? { windowId } : undefined;
+        await chrome.action.openPopup(opts);
+        return;
+      } catch {
+        // Fall through to floating popup window (e.g. if user gesture expired or window disallows openPopup)
+      }
+    }
+
+    // 2. Fallback: compact reusable floating popup window (works reliably on Edge/Chrome PDF viewers & file:// tabs)
+    const popupUrl = chrome.runtime.getURL(
+      `popup.html?q=${encodeURIComponent(clean)}&standalone=1`,
+    );
+    if (standalonePopupWindowId !== null && chrome.windows?.get) {
+      try {
+        const existingWin = await chrome.windows.get(standalonePopupWindowId, { populate: true });
+        const targetTabId = existingWin.tabs?.[0]?.id;
+        if (isValidTabId(targetTabId)) {
+          await chrome.tabs.update(targetTabId, { url: popupUrl });
+          await chrome.windows.update(standalonePopupWindowId, { focused: true });
+          return;
+        }
+      } catch {
+        standalonePopupWindowId = null;
+      }
+    }
+
+    if (chrome.windows?.create) {
+      const created = await chrome.windows.create({
+        url: popupUrl,
+        type: 'popup',
+        width: 536,
+        height: 480,
+        focused: true,
+      });
+      standalonePopupWindowId = created?.id ?? null;
+    }
+  }
+
+  chrome.contextMenus?.onClicked.addListener((info, tab) => {
+    if (info.menuItemId !== CONTEXT_MENU_ID) return;
+    const selectionText = (info.selectionText ?? '').trim();
+    if (!selectionText) return;
+
+    const tabId = tab?.id;
+    const targetUrl = info.pageUrl || tab?.url;
+
+    // Edge/Chrome PDF viewers pass tab.id === -1 (TAB_ID_NONE) or non-injectable PDF/file URLs:
+    // invoke popup fallback immediately while user gesture is still active.
+    if (!isValidTabId(tabId) || isLikelyNonInjectableUrl(targetUrl)) {
+      void openPopupLookupFallback(selectionText, tab?.windowId);
+      return;
+    }
+
+    void (async () => {
+      try {
+        const frameOpts =
+          typeof info.frameId === 'number' && info.frameId >= 0
+            ? { frameId: info.frameId }
+            : undefined;
+        const res = (await chrome.tabs.sendMessage(
+          tabId,
+          { type: 'CONTENT_TRIGGER_LOOKUP', selectionText },
+          frameOpts,
+        )) as { ok?: boolean } | undefined;
+        if (!res?.ok) {
+          await openPopupLookupFallback(selectionText, tab?.windowId);
+        }
+      } catch {
+        // Content script absent (e.g. HTTP PDF without .pdf suffix like arxiv.org/pdf/..., or pre-install tab)
+        await openPopupLookupFallback(selectionText, tab?.windowId);
+      }
+    })();
   });
 
   // Streaming Port for lookups with AbortController cancellation
@@ -401,9 +509,68 @@ export default defineBackground(() => {
 
       case 'VOCAB_EXPORT': {
         const items = await vocabRepo.list();
-        if (msg.format === 'csv') return exportVocabularyCsv(items);
-        if (msg.format === 'anki') return exportVocabularyAnkiTsv(items);
-        return exportVocabularyJson(items);
+        if (msg.format === 'json') return exportVocabularyJson(items);
+
+        const settings = await getUserSettings();
+        const targetLang = msg.targetLang ?? settings.targetLang;
+        const offlineProvider = registry.getDictionary('offline-dict');
+        const resolved: Record<string, ResolvedExportEntry> = {};
+        const ctrl = new AbortController();
+        const ctx = { config: {}, secrets: {}, signal: ctrl.signal };
+
+        for (const item of items) {
+          const sameBase = isSameBaseLang(item.sourceLang, targetLang);
+          const mode: 'bilingual' | 'monolingual' = sameBase ? 'monolingual' : 'bilingual';
+          const effectiveTarget = sameBase ? item.sourceLang : targetLang;
+          let entry: DictionaryEntry | undefined;
+
+          if (offlineProvider) {
+            const candidates =
+              toBaseLang(item.sourceLang) === 'en'
+                ? deinflectEn(item.term)
+                : toBaseLang(item.sourceLang) === 'ja'
+                  ? deinflectJa(item.term)
+                  : [];
+            const entries = await offlineProvider
+              .lookup(
+                {
+                  word: item.term,
+                  candidates,
+                  sourceLang: item.sourceLang,
+                  targetLang: effectiveTarget,
+                  mode,
+                },
+                ctx,
+              )
+              .catch(() => []);
+            entry = entries[0];
+          }
+
+          if (!entry) {
+            const chain = registry.resolveDictionaryChain(
+              item.sourceLang,
+              effectiveTarget,
+              mode,
+              settings,
+              {},
+            );
+            const cacheKey = cache.buildKey({
+              kind: 'dict',
+              mode,
+              src: item.sourceLang,
+              tgt: effectiveTarget,
+              q: item.sourceLang === 'en' ? item.term.toLowerCase() : item.term,
+              chain: chain.map((p) => p.id).join(','),
+            });
+            const cached = await cache.get<DictionaryEntry[]>(cacheKey);
+            entry = cached?.[0];
+          }
+
+          resolved[item.id] = formatEntryForExport(entry);
+        }
+
+        if (msg.format === 'csv') return exportVocabularyCsv(items, targetLang, resolved);
+        return exportVocabularyAnkiTsv(items, resolved);
       }
 
       case 'VOCAB_IMPORT_JSON': {

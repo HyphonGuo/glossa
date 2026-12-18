@@ -1,6 +1,7 @@
 import { Fragment } from 'react';
 import { CornerDownRight } from 'lucide-react';
 import type { DictionaryEntry, FuriganaSegment } from '../../core/models';
+import { formatPosForSourceLang } from '../../linguistics/pos';
 import { Badge } from '../primitives/Badge';
 import { Badges, LocalityPill } from './Badges';
 import { PhoneticBar } from './PhoneticBar';
@@ -93,8 +94,8 @@ export function EntryView({ entry, onPlayAudio }: EntryViewProps) {
             className="rounded-xl bg-[var(--gl-surface-subtle)] p-3"
           >
             <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-              <Badge variant="azure" className="uppercase">
-                {sense.partOfSpeech}
+              <Badge variant="azure">
+                {formatPosForSourceLang(sense.partOfSpeech, entry.sourceLang)}
               </Badge>
               {sense.tags?.map((t, i) => (
                 <Badge key={i} variant="neutral">
