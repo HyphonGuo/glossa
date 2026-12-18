@@ -85,7 +85,7 @@ export function GlSelect<T extends string = string>({
               width: 'var(--anchor-width)',
               boxShadow: 'var(--gl-shadow-menu)',
             }}
-            className="pointer-events-auto box-border overflow-hidden rounded-xl bg-[var(--gl-surface)] p-1 text-[var(--gl-fg)] outline-none"
+            className="pointer-events-auto box-border origin-top overflow-hidden rounded-xl bg-[var(--gl-surface)] p-1 text-[var(--gl-fg)] outline-none transition-[opacity,transform] duration-[var(--gl-dur-fast)] ease-[var(--gl-ease-out)] data-[starting-style]:-translate-y-1 data-[starting-style]:scale-[0.97] data-[starting-style]:opacity-0 data-[ending-style]:-translate-y-1 data-[ending-style]:scale-[0.97] data-[ending-style]:opacity-0"
           >
             <BaseSelect.List className="glossa-scroll max-h-[240px] space-y-0.5 overflow-y-auto">
               {options.map((opt) => (

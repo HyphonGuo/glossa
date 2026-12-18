@@ -270,7 +270,6 @@ function VocabularyPage() {
     const reqId = `vocab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     activeReqIdRef.current = reqId;
     setDetailLoading(true);
-    setDetailResponse(null);
     setDetailError(null);
 
     portRef.current.postMessage({
@@ -439,7 +438,7 @@ function VocabularyPage() {
                 <BaseMenu.Positioner side="bottom" align="end" sideOffset={6} className="z-50 outline-none">
                   <BaseMenu.Popup
                     style={{ boxShadow: 'var(--gl-shadow-menu)' }}
-                    className="min-w-[180px] overflow-hidden rounded-xl bg-[var(--gl-surface)] p-1 text-xs text-[var(--gl-fg)] outline-none"
+                    className="min-w-[180px] origin-top-right overflow-hidden rounded-xl bg-[var(--gl-surface)] p-1 text-xs text-[var(--gl-fg)] outline-none transition-[opacity,transform] duration-[var(--gl-dur-fast)] ease-[var(--gl-ease-out)] data-[starting-style]:-translate-y-1 data-[starting-style]:scale-[0.97] data-[starting-style]:opacity-0 data-[ending-style]:-translate-y-1 data-[ending-style]:scale-[0.97] data-[ending-style]:opacity-0"
                   >
                     <BaseMenu.Item
                       onClick={() => void handleExport('json')}
@@ -704,7 +703,11 @@ function VocabularyPage() {
                     {detailError}
                   </div>
                 ) : entries.length > 0 ? (
-                  <div className="space-y-6">
+                  <div
+                    className={`space-y-6 transition-opacity duration-150 ${
+                      detailLoading ? 'opacity-60' : 'opacity-100'
+                    }`}
+                  >
                     {entries.map((entry, idx) => (
                       <div
                         key={`${entry.providerId}-${entry.headword}-${idx}`}

@@ -44,6 +44,7 @@ import {
   ONEDRIVE_SYNC_FILENAME,
 } from '../../src/sync/onedrive-provider';
 import { ConfigForm } from '../../src/ui/components/ConfigForm';
+import { GlossaLogo } from '../../src/ui/components/GlossaLogo';
 import { OfflinePackCard } from '../../src/ui/components/OfflinePackCard';
 import { RoutingPairCard } from '../../src/ui/components/RoutingPairCard';
 import { useResolvedDarkMode } from '../../src/ui/lib/theme';
@@ -51,6 +52,7 @@ import { Badge } from '../../src/ui/primitives/Badge';
 import { Button } from '../../src/ui/primitives/Button';
 import { Card } from '../../src/ui/primitives/Card';
 import { Input } from '../../src/ui/primitives/Input';
+import { SegmentedControl } from '../../src/ui/primitives/SegmentedControl';
 import { GlSelect, type SelectOption } from '../../src/ui/primitives/Select';
 import { GlSwitch } from '../../src/ui/primitives/Switch';
 
@@ -416,42 +418,34 @@ function SettingsPage() {
       {/* Sidebar */}
       <aside className="w-60 shrink-0 space-y-6">
         <div className="flex items-center gap-3 px-2">
-          <span
-            style={{ backgroundImage: 'var(--gl-grad-primary)' }}
-            className="flex h-10 w-10 items-center justify-center rounded-2xl text-sm font-bold text-white shadow-[var(--gl-shadow-primary)]"
-          >
-            G
-          </span>
+          <GlossaLogo className="h-10 w-10 shrink-0 rounded-[11px] shadow-[var(--gl-shadow-primary)]" />
           <div>
             <h1 className="m-0 text-base font-bold leading-tight text-[var(--gl-fg)]">Glossa</h1>
             <p className="m-0 text-[11px] text-[var(--gl-fg-muted)]">Dictionary & Translator</p>
           </div>
         </div>
 
-        <nav className="space-y-1">
-          {navItems.map((n) => {
-            const Icon = n.icon;
-            const active = tab === n.id;
-            return (
-              <button
-                key={n.id}
-                type="button"
-                onClick={() => {
-                  setTab(n.id);
-                  window.location.hash = n.id;
-                }}
-                style={active ? { backgroundImage: 'var(--gl-grad-primary)' } : undefined}
-                className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-xs font-semibold transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--gl-primary)] ${
-                  active
-                    ? 'text-white shadow-[var(--gl-shadow-primary)]'
-                    : 'text-[var(--gl-fg-secondary)] hover:bg-[var(--gl-surface-hover)] hover:text-[var(--gl-fg)]'
-                }`}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span>{n.label}</span>
-              </button>
-            );
-          })}
+        <nav aria-label="Settings sections">
+          <SegmentedControl
+            value={tab}
+            onValueChange={(nextTab) => {
+              setTab(nextTab);
+              window.location.hash = nextTab;
+            }}
+            options={navItems.map((n) => {
+              const Icon = n.icon;
+              return {
+                value: n.id,
+                label: n.label,
+                icon: <Icon className="h-4 w-4 shrink-0" />,
+              };
+            })}
+            orientation="vertical"
+            size="nav"
+            surface="transparent"
+            role="tablist"
+            ariaLabel="Settings sections"
+          />
         </nav>
 
         <div className="pt-2">
@@ -525,28 +519,16 @@ function SettingsPage() {
                       Mode used initially when selecting text or opening the popup; switchable anytime.
                     </div>
                   </div>
-                  <div className="inline-flex rounded-xl bg-[var(--gl-surface)] p-1 shadow-2xs">
-                    {DEFAULT_MODE_SEGMENTS.map((seg) => {
-                      const active = settings.defaultMode === seg.value;
-                      return (
-                        <button
-                          key={seg.value}
-                          type="button"
-                          onClick={() => void updateSettings({ defaultMode: seg.value })}
-                          style={
-                            active ? { backgroundImage: 'var(--gl-grad-primary)' } : undefined
-                          }
-                          className={`inline-flex cursor-pointer items-center rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--gl-primary)] ${
-                            active
-                              ? 'text-white shadow-2xs'
-                              : 'text-[var(--gl-fg-secondary)] hover:bg-[var(--gl-surface-hover)] hover:text-[var(--gl-fg)]'
-                          }`}
-                        >
-                          {seg.label}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <SegmentedControl
+                    value={settings.defaultMode}
+                    onValueChange={(val) => void updateSettings({ defaultMode: val })}
+                    options={DEFAULT_MODE_SEGMENTS}
+                    size="sm"
+                    surface="surface"
+                    role="radiogroup"
+                    ariaLabel="Default lookup mode"
+                    optionClassName="px-3.5"
+                  />
                 </div>
               </div>
             </section>
@@ -564,30 +546,22 @@ function SettingsPage() {
                       Applies across hover popover, popup, vocabulary, and settings.
                     </div>
                   </div>
-                  <div className="inline-flex rounded-xl bg-[var(--gl-surface)] p-1 shadow-2xs">
-                    {THEME_SEGMENTS.map((seg) => {
+                  <SegmentedControl
+                    value={settings.theme}
+                    onValueChange={(val) => void updateSettings({ theme: val })}
+                    options={THEME_SEGMENTS.map((seg) => {
                       const SegIcon = seg.icon;
-                      const active = settings.theme === seg.value;
-                      return (
-                        <button
-                          key={seg.value}
-                          type="button"
-                          onClick={() => void updateSettings({ theme: seg.value })}
-                          style={
-                            active ? { backgroundImage: 'var(--gl-grad-primary)' } : undefined
-                          }
-                          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--gl-primary)] ${
-                            active
-                              ? 'text-white shadow-2xs'
-                              : 'text-[var(--gl-fg-secondary)] hover:bg-[var(--gl-surface-hover)] hover:text-[var(--gl-fg)]'
-                          }`}
-                        >
-                          <SegIcon className="h-3.5 w-3.5" />
-                          <span>{seg.label}</span>
-                        </button>
-                      );
+                      return {
+                        value: seg.value,
+                        label: seg.label,
+                        icon: <SegIcon className="h-3.5 w-3.5" />,
+                      };
                     })}
-                  </div>
+                    size="sm"
+                    surface="surface"
+                    role="radiogroup"
+                    ariaLabel="Theme"
+                  />
                 </div>
               </div>
             </section>
@@ -778,7 +752,7 @@ function SettingsPage() {
           });
 
           return (
-            <div className="space-y-5">
+            <div key="tab-providers" className="space-y-5">
               <div>
                 <h2 className="m-0 text-lg font-bold text-[var(--gl-fg)]">
                   Translation & Dictionary Providers
@@ -788,45 +762,22 @@ function SettingsPage() {
                 </p>
               </div>
 
-              {/* Consistent segmented sub-tab bar */}
-              <div
+              {/* Consistent segmented sub-tab bar with sliding pill */}
+              <SegmentedControl
+                value={providerSubTab}
+                onValueChange={setProviderSubTab}
+                options={providerTabs.map((pt) => ({
+                  value: pt.id,
+                  label: pt.label,
+                  badge: pt.countText,
+                }))}
+                size="sm"
+                surface="subtle"
                 role="tablist"
-                aria-label="Provider sections"
-                className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-[var(--gl-surface-subtle)] p-1"
-              >
-                {providerTabs.map((pt) => {
-                  const active = providerSubTab === pt.id;
-                  return (
-                    <button
-                      key={pt.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => setProviderSubTab(pt.id)}
-                      style={active ? { backgroundImage: 'var(--gl-grad-primary)' } : undefined}
-                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--gl-primary)] ${
-                        active
-                          ? 'text-white shadow-2xs'
-                          : 'text-[var(--gl-fg-secondary)] hover:bg-[var(--gl-surface-hover)] hover:text-[var(--gl-fg)]'
-                      }`}
-                    >
-                      <span>{pt.label}</span>
-                      {pt.countText && (
-                        <span
-                          className={`rounded-md px-1.5 py-px font-mono text-[10px] ${
-                            active
-                              ? 'bg-white/20 text-white'
-                              : 'bg-[var(--gl-surface)] text-[var(--gl-fg-muted)]'
-                          }`}
-                        >
-                          {pt.countText}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+                ariaLabel="Provider sections"
+              />
 
+              <div>
               {providerSubTab === 'dictionary' && renderProviderCards(dictProviders)}
               {providerSubTab === 'translation' && renderProviderCards(transProviders)}
 
@@ -837,54 +788,33 @@ function SettingsPage() {
                       Click any language pair to expand, then drag providers to adjust priority order.
                     </p>
                     <div className="flex flex-wrap items-center gap-2">
-                      <div className="inline-flex rounded-xl bg-[var(--gl-surface-subtle)] p-1">
-                        {(['dictionary', 'translation'] as const).map((k) => {
-                          const active = routingKindFilter === k;
-                          return (
-                            <button
-                              key={k}
-                              type="button"
-                              onClick={() => setRoutingKindFilter(k)}
-                              style={active ? { backgroundImage: 'var(--gl-grad-primary)' } : undefined}
-                              className={`cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-semibold capitalize transition-all ${
-                                active
-                                  ? 'text-white shadow-2xs'
-                                  : 'text-[var(--gl-fg-secondary)] hover:bg-[var(--gl-surface-hover)] hover:text-[var(--gl-fg)]'
-                              }`}
-                            >
-                              {k}
-                            </button>
-                          );
-                        })}
-                      </div>
+                      <SegmentedControl
+                        value={routingKindFilter}
+                        onValueChange={setRoutingKindFilter}
+                        options={[
+                          { value: 'dictionary', label: 'Dictionary' },
+                          { value: 'translation', label: 'Translation' },
+                        ]}
+                        size="xs"
+                        surface="subtle"
+                        role="radiogroup"
+                        ariaLabel="Routing provider kind"
+                      />
 
-                      <div className="inline-flex rounded-xl bg-[var(--gl-surface-subtle)] p-1">
-                        {(
-                          [
-                            { id: 'all', label: 'All' },
-                            { id: 'en', label: 'English' },
-                            { id: 'zh', label: 'Chinese' },
-                            { id: 'ja', label: 'Japanese' },
-                          ] as const
-                        ).map((f) => {
-                          const active = routingLangFilter === f.id;
-                          return (
-                            <button
-                              key={f.id}
-                              type="button"
-                              onClick={() => setRoutingLangFilter(f.id)}
-                              style={active ? { backgroundImage: 'var(--gl-grad-primary)' } : undefined}
-                              className={`cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-all ${
-                                active
-                                  ? 'text-white shadow-2xs'
-                                  : 'text-[var(--gl-fg-secondary)] hover:bg-[var(--gl-surface-hover)] hover:text-[var(--gl-fg)]'
-                              }`}
-                            >
-                              {f.label}
-                            </button>
-                          );
-                        })}
-                      </div>
+                      <SegmentedControl
+                        value={routingLangFilter}
+                        onValueChange={setRoutingLangFilter}
+                        options={[
+                          { value: 'all', label: 'All' },
+                          { value: 'en', label: 'English' },
+                          { value: 'zh', label: 'Chinese' },
+                          { value: 'ja', label: 'Japanese' },
+                        ]}
+                        size="xs"
+                        surface="subtle"
+                        role="radiogroup"
+                        ariaLabel="Routing language filter"
+                      />
                     </div>
                   </div>
 
@@ -905,6 +835,7 @@ function SettingsPage() {
                   </div>
                 </div>
               )}
+              </div>
             </div>
           );
         })()}
@@ -1000,7 +931,7 @@ function SettingsPage() {
           };
 
           return (
-            <div className="space-y-5">
+            <div key="tab-dictionaries" className="space-y-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h2 className="m-0 text-lg font-bold text-[var(--gl-fg)]">
@@ -1020,45 +951,21 @@ function SettingsPage() {
                 </div>
               </div>
 
-              {/* Consistent segmented sub-tab bar */}
-              <div
+              {/* Consistent segmented sub-tab bar with sliding pill */}
+              <SegmentedControl
+                value={dictSubTab}
+                onValueChange={setDictSubTab}
+                options={subTabs.map((st) => ({
+                  value: st.id,
+                  label: st.label,
+                  icon: st.activeJob ? <Loader2 className="h-3 w-3 animate-spin" /> : undefined,
+                  badge: st.countText,
+                }))}
+                size="sm"
+                surface="subtle"
                 role="tablist"
-                aria-label="Offline dictionary categories"
-                className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-[var(--gl-surface-subtle)] p-1"
-              >
-                {subTabs.map((st) => {
-                  const active = dictSubTab === st.id;
-                  return (
-                    <button
-                      key={st.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => setDictSubTab(st.id)}
-                      style={active ? { backgroundImage: 'var(--gl-grad-primary)' } : undefined}
-                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--gl-primary)] ${
-                        active
-                          ? 'text-white shadow-2xs'
-                          : 'text-[var(--gl-fg-secondary)] hover:bg-[var(--gl-surface-hover)] hover:text-[var(--gl-fg)]'
-                      }`}
-                    >
-                      {st.activeJob && <Loader2 className="h-3 w-3 animate-spin" />}
-                      <span>{st.label}</span>
-                      {st.countText && (
-                        <span
-                          className={`rounded-md px-1.5 py-px font-mono text-[10px] ${
-                            active
-                              ? 'bg-white/20 text-white'
-                              : 'bg-[var(--gl-surface)] text-[var(--gl-fg-muted)]'
-                          }`}
-                        >
-                          {st.countText}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+                ariaLabel="Offline dictionary categories"
+              />
 
               {packMsg && (
                 <div className="rounded-xl bg-[var(--gl-primary-soft)] px-4 py-2.5 text-xs font-medium text-[var(--gl-primary)]">

@@ -63,6 +63,11 @@
     0 1px 2px rgba(14, 26, 43, 0.03),
     0 8px 24px -8px rgba(14, 26, 43, 0.07),
     0 0 0 1px rgba(14, 26, 43, 0.05);
+
+  /* Motion tokens */
+  --gl-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --gl-dur-fast: 140ms;
+  --gl-dur-normal: 180ms;
 }
 
 .dark,
@@ -185,6 +190,74 @@ label {
 }
 .glossa-loading-bar {
   animation: glossa-shimmer 1.15s ease-in-out infinite;
+}
+
+@keyframes glossa-enter-popover {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.glossa-enter-popover {
+  animation: glossa-enter-popover var(--gl-dur-normal) var(--gl-ease-out) both;
+  transform-origin: top left;
+}
+
+@keyframes glossa-enter-fab {
+  from {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.glossa-enter-fab {
+  animation: glossa-enter-fab var(--gl-dur-fast) var(--gl-ease-out) both;
+}
+
+@keyframes glossa-star-pop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.22); }
+  100% { transform: scale(1); }
+}
+.glossa-star-pop {
+  animation: glossa-star-pop 240ms var(--gl-ease-out);
+}
+
+/* Smooth CSS Grid accordion */
+.glossa-accordion {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--gl-dur-normal) var(--gl-ease-out),
+    opacity var(--gl-dur-fast) var(--gl-ease-out);
+}
+.glossa-accordion[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.glossa-accordion-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glossa-enter-popover,
+  .glossa-enter-fab,
+  .glossa-star-pop {
+    animation: none !important;
+  }
+  .glossa-accordion,
+  .glossa-sliding-pill {
+    transition: none !important;
+  }
 }
 
 /* Subtle custom scrollbars */

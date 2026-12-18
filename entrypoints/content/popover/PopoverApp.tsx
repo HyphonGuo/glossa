@@ -7,6 +7,7 @@ import {
 } from '../../../src/core/models';
 import { sendRpc } from '../../../src/core/messaging';
 import type { TonePalette, ThemeMode } from '../../../src/core/settings';
+import { GlossaLogo } from '../../../src/ui/components/GlossaLogo';
 import { LOOKUP_CARD_WIDTH, LookupCard } from '../../../src/ui/components/LookupCard';
 import { PortalContainerContext } from '../../../src/ui/lib/portal-context';
 import { useResolvedDarkMode } from '../../../src/ui/lib/theme';
@@ -218,12 +219,12 @@ export function PopoverApp({
             title="Look up with Glossa"
             aria-label="Look up selection with Glossa"
             style={{
-              background: 'linear-gradient(135deg, #0f8ce8 0%, #0062b0 100%)',
+              background: 'linear-gradient(135deg, #1ea0ff 0%, #0074cf 56%, #004d94 100%)',
               boxShadow: '0 6px 16px -4px rgba(0, 120, 212, 0.55)',
             }}
-            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-white/30 text-xs font-bold text-white transition-transform hover:scale-105 active:scale-95"
+            className="glossa-enter-fab flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-full border border-white/30 text-white transition-transform hover:scale-105 active:scale-95"
           >
-            G
+            <GlossaLogo variant="glyph" ariaLabel="" className="h-[22px] w-[22px]" />
           </button>
         </div>
       </div>
@@ -301,6 +302,7 @@ export function PopoverApp({
           role="dialog"
           aria-label="Glossa Lookup Popover"
         >
+          <div className="glossa-enter-popover">
           <LookupCard
             surface="hover"
             activeSourceLang={activeSourceLang}
@@ -324,6 +326,7 @@ export function PopoverApp({
             onClose={onClose}
             onHeaderMouseDown={handleDragStart}
           />
+          </div>
         </div>
       </PortalContainerContext.Provider>
     </div>

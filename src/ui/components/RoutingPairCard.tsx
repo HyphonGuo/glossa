@@ -156,11 +156,11 @@ export function RoutingPairCard({
           aria-expanded={expanded}
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--gl-primary)]"
         >
-          {expanded ? (
-            <ChevronDown className="h-4 w-4 shrink-0 text-[var(--gl-fg-muted)]" />
-          ) : (
-            <ChevronRight className="h-4 w-4 shrink-0 text-[var(--gl-fg-muted)]" />
-          )}
+          <ChevronRight
+            className={`h-4 w-4 shrink-0 text-[var(--gl-fg-muted)] transition-transform duration-200 ease-[var(--gl-ease-out)] ${
+              expanded ? 'rotate-90' : ''
+            }`}
+          />
           <Badge variant="azure" className="shrink-0 text-[11px] font-semibold tracking-normal">
             {pair.pairLabel}
           </Badge>
@@ -199,15 +199,21 @@ export function RoutingPairCard({
         </div>
       </div>
 
-      {/* Expanded Smooth Sortable List */}
-      {expanded && (
-        <div className="border-t border-[var(--gl-border)] px-4 pt-3 pb-4">
-          {canReorder && (
-            <p className="mt-0 mb-2 text-[11px] text-[var(--gl-fg-muted)]">
-              Drag rows to adjust lookup priority (top provider runs first).
-            </p>
-          )}
-          <ol
+      {/* Smooth CSS Grid Accordion for Sortable List */}
+      <div
+        className="glossa-accordion"
+        data-open={expanded ? 'true' : 'false'}
+        aria-hidden={!expanded}
+        inert={!expanded}
+      >
+        <div className="glossa-accordion-inner">
+          <div className="border-t border-[var(--gl-border)] px-4 pt-3 pb-4">
+            {canReorder && (
+              <p className="mt-0 mb-2 text-[11px] text-[var(--gl-fg-muted)]">
+                Drag rows to adjust lookup priority (top provider runs first).
+              </p>
+            )}
+            <ol
             ref={listRef}
             className={`relative m-0 list-none space-y-1.5 p-0 ${dragState ? 'select-none' : ''}`}
           >
@@ -324,8 +330,9 @@ export function RoutingPairCard({
               );
             })}
           </ol>
+          </div>
         </div>
-      )}
+      </div>
     </div>
   );
 }

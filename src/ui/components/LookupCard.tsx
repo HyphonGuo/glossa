@@ -8,7 +8,7 @@ import {
   Star,
   X,
 } from 'lucide-react';
-import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import {
   type ConcreteLang,
   type LookupMode,
@@ -16,9 +16,16 @@ import {
 } from '../../core/models';
 import { sendRpc } from '../../core/messaging';
 import { EntryView } from './EntryView';
+import { GlossaLogo } from './GlossaLogo';
 import { TranslationView } from './TranslationView';
 import { Button } from '../primitives/Button';
+import { SegmentedControl } from '../primitives/SegmentedControl';
 import { GlSelect, type SelectOption } from '../primitives/Select';
+
+const MODE_OPTIONS: Array<{ value: LookupMode; label: string }> = [
+  { value: 'dictionary', label: 'Dict' },
+  { value: 'translation', label: 'Trans' },
+];
 
 export const LOOKUP_CARD_WIDTH = 520;
 
@@ -92,6 +99,25 @@ export function LookupCard({
     response?.translation?.translatedText || response?.dictionaryEntries[0]?.senses[0],
   );
 
+  const [swapAngle, setSwapAngle] = useState(0);
+  const prevSavedRef = useRef(isSaved);
+  const [starPop, setStarPop] = useState(false);
+
+  useEffect(() => {
+    if (!prevSavedRef.current && isSaved) {
+      setStarPop(true);
+      const timer = window.setTimeout(() => setStarPop(false), 260);
+      prevSavedRef.current = isSaved;
+      return () => window.clearTimeout(timer);
+    }
+    prevSavedRef.current = isSaved;
+  }, [isSaved]);
+
+  const handleSwapClick = () => {
+    setSwapAngle((deg) => deg + 180);
+    onSwapLanguages();
+  };
+
   return (
     <div
       style={surface === 'hover' ? { boxShadow: 'var(--gl-shadow-popover)' } : undefined}
@@ -111,12 +137,7 @@ export function LookupCard({
       >
         <div className="flex min-w-0 items-center gap-1.5">
           {/* Brand badge */}
-          <span
-            style={{ backgroundImage: 'var(--gl-grad-primary)' }}
-            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold text-white shadow-[var(--gl-shadow-primary)]"
-          >
-            G
-          </span>
+          <GlossaLogo className="h-6 w-6 shrink-0 rounded-[6px] shadow-[var(--gl-shadow-primary)]" />
 
           {/* Fixed-width Source ▾ ⇄ Target ▾ selector (shows progress ring while inferring source lang) */}
           <div className="inline-flex h-7 shrink-0 items-center rounded-lg bg-[var(--gl-surface)]/85 p-0.5 shadow-2xs backdrop-blur-xs">
@@ -135,12 +156,15 @@ export function LookupCard({
               variant="ghost"
               size="icon-xs"
               disabled={!activeSourceLang}
-              onClick={onSwapLanguages}
+              onClick={handleSwapClick}
               title="Swap source and target languages"
               aria-label="Swap source and target languages"
               className="h-6 w-5 shrink-0 text-[var(--gl-primary)] hover:bg-[var(--gl-primary-soft)]"
             >
-              <ArrowLeftRight className="h-3 w-3" />
+              <ArrowLeftRight
+                style={{ transform: `rotate(${swapAngle}deg)` }}
+                className="h-3 w-3 transition-transform duration-200 ease-[var(--gl-ease-out)]"
+              />
             </Button>
             <GlSelect
               value={activeTargetLang}
@@ -153,41 +177,17 @@ export function LookupCard({
             />
           </div>
 
-          {/* Always-interactive h-7 Mode Control (users can always switch between Dict and Trans) */}
-          <div className="inline-flex h-7 shrink-0 items-center rounded-lg bg-[var(--gl-surface)]/85 p-0.5 text-[11px] font-semibold shadow-2xs">
-            <button
-              type="button"
-              onClick={() => onModeChange('dictionary')}
-              style={
-                currentMode === 'dictionary'
-                  ? { backgroundImage: 'var(--gl-grad-primary)' }
-                  : undefined
-              }
-              className={`inline-flex h-6 cursor-pointer items-center justify-center rounded-md px-2 leading-none transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--gl-primary)] ${
-                currentMode === 'dictionary'
-                  ? 'text-white shadow-2xs'
-                  : 'text-[var(--gl-fg-secondary)] hover:bg-[var(--gl-surface-hover)]'
-              }`}
-            >
-              Dict
-            </button>
-            <button
-              type="button"
-              onClick={() => onModeChange('translation')}
-              style={
-                currentMode === 'translation'
-                  ? { backgroundImage: 'var(--gl-grad-primary)' }
-                  : undefined
-              }
-              className={`inline-flex h-6 cursor-pointer items-center justify-center rounded-md px-2 leading-none transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--gl-primary)] ${
-                currentMode === 'translation'
-                  ? 'text-white shadow-2xs'
-                  : 'text-[var(--gl-fg-secondary)] hover:bg-[var(--gl-surface-hover)]'
-              }`}
-            >
-              Trans
-            </button>
-          </div>
+          {/* Always-interactive h-7 Mode Control with smooth sliding active pill */}
+          <SegmentedControl
+            value={currentMode}
+            onValueChange={onModeChange}
+            options={MODE_OPTIONS}
+            size="compact"
+            surface="translucent"
+            role="radiogroup"
+            ariaLabel="Lookup mode"
+            className="shrink-0"
+          />
 
           {hasTempLangOverride && (
             <Button
@@ -220,7 +220,10 @@ export function LookupCard({
             aria-label={isSaved ? 'Remove from Vocabulary' : 'Save to Vocabulary'}
             className={isSaved ? 'text-[var(--gl-warning)] hover:bg-[var(--gl-warning-soft)]' : ''}
           >
-            <Star className="h-3.5 w-3.5" fill={isSaved ? 'currentColor' : 'none'} />
+            <Star
+              className={`h-3.5 w-3.5 transition-colors duration-150 ${starPop ? 'glossa-star-pop' : ''}`}
+              fill={isSaved ? 'currentColor' : 'none'}
+            />
           </Button>
           <Button
             variant="ghost"
