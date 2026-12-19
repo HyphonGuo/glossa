@@ -69,8 +69,7 @@ export function cleanMoedictText(raw: string | undefined): string {
 export class MoedictProvider implements DictionaryProvider {
   readonly id = 'moedict';
   readonly name = 'Moedict (萌典)';
-  readonly description =
-    'Monolingual Simplified Chinese explanations powered by Moedict.';
+  readonly description = 'Simplified Chinese monolingual dictionary.';
   readonly kind = 'dictionary' as const;
   readonly locality = 'cloud' as const;
   readonly requiresApiKey = false;

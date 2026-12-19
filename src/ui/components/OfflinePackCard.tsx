@@ -31,10 +31,10 @@ export function OfflinePackCard({
 
   return (
     <div className="flex flex-col justify-between gap-3 rounded-2xl bg-[var(--gl-surface-subtle)] p-4 text-xs transition-colors">
-      <div className="space-y-2">
+      <div className="flex flex-col gap-2.5">
         {/* Top Row: Pair + Title + Status + Actions */}
         <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0 space-y-1">
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
               <Badge variant="azure" className="font-mono text-[10px] tracking-normal">
                 {spec.pairLabel}
@@ -64,7 +64,7 @@ export function OfflinePackCard({
               )}
               {isError && <Badge variant="danger">Error</Badge>}
             </div>
-            <p className="m-0 text-xs leading-relaxed text-[var(--gl-fg-muted)]">
+            <p className="mt-1 mb-0 text-xs leading-snug text-[var(--gl-fg-muted)]">
               {spec.description}
             </p>
           </div>
@@ -228,7 +228,7 @@ export function OfflinePackCard({
       )}
 
       {/* Footer Meta */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--gl-fg-muted)]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--gl-border)] pt-2.5 text-[11px] text-[var(--gl-fg-muted)]">
         <span>
           {record?.status === 'ready'
             ? `${record.entryCount.toLocaleString()} entries indexed`

@@ -5,6 +5,7 @@ import {
   Cloud,
   Copy,
   Database,
+  Download,
   Loader2,
   LogIn,
   LogOut,
@@ -16,7 +17,6 @@ import {
   SlidersHorizontal,
   Sun,
   Trash2,
-  Upload,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
@@ -416,7 +416,7 @@ function SettingsPage() {
       data-tone-palette={settings.tonePalette}
     >
       {/* Sidebar */}
-      <aside className="w-60 shrink-0 space-y-6">
+      <aside className="flex w-60 shrink-0 flex-col gap-5">
         <div className="flex items-center gap-3 px-2">
           <GlossaLogo className="h-10 w-10 shrink-0 rounded-[11px] shadow-[var(--gl-shadow-primary)]" />
           <div>
@@ -465,22 +465,21 @@ function SettingsPage() {
       <Card className="min-w-0 flex-1 p-7">
         {/* TAB 1: General (Reorganized into Language & Lookup, Appearance, Interaction) */}
         {tab === 'general' && (
-          <div className="w-full space-y-7">
-            <div>
-              <h2 className="m-0 text-lg font-bold text-[var(--gl-fg)]">General Settings</h2>
-              <p className="mt-1 mb-0 text-xs text-[var(--gl-fg-muted)]">
-                Configure default languages, display preferences, and hover trigger behavior.
-              </p>
+          <div className="flex w-full flex-col gap-6">
+            <div className="flex min-h-8 items-center justify-between gap-3">
+              <h2 className="m-0 text-lg font-bold tracking-tight text-[var(--gl-fg)]">
+                General Settings
+              </h2>
             </div>
 
             {/* Section 1: Language & Lookup */}
-            <section className="space-y-3">
-              <h3 className="m-0 text-[11px] font-bold uppercase tracking-wider text-[var(--gl-fg-muted)]">
+            <section className="flex flex-col gap-2.5">
+              <h3 className="m-0 px-1 text-[11px] font-bold uppercase tracking-wider text-[var(--gl-fg-muted)]">
                 Language & Lookup
               </h3>
-              <div className="space-y-4 rounded-2xl bg-[var(--gl-surface-subtle)] p-4">
+              <div className="flex flex-col gap-4 rounded-2xl bg-[var(--gl-surface-subtle)] p-4">
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  <div className="space-y-1.5">
+                  <div className="flex flex-col gap-1.5">
                     <label className="block text-xs font-semibold text-[var(--gl-fg)]">
                       Default Target Language
                     </label>
@@ -491,12 +490,9 @@ function SettingsPage() {
                       ariaLabel="Default target language"
                       className="bg-[var(--gl-surface)]"
                     />
-                    <p className="m-0 text-[11px] text-[var(--gl-fg-muted)]">
-                      Temporarily overridable per hover without changing this default.
-                    </p>
                   </div>
 
-                  <div className="space-y-1.5">
+                  <div className="flex flex-col gap-1.5">
                     <label className="block text-xs font-semibold text-[var(--gl-fg)]">
                       Pinyin Tone Colors
                     </label>
@@ -510,14 +506,9 @@ function SettingsPage() {
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--gl-border)] pt-3.5">
-                  <div>
-                    <div className="text-xs font-semibold text-[var(--gl-fg)]">
-                      Default Lookup Mode
-                    </div>
-                    <div className="text-[11px] text-[var(--gl-fg-muted)]">
-                      Mode used initially when selecting text or opening the popup; switchable anytime.
-                    </div>
+                <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--gl-border)] pt-4">
+                  <div className="text-xs font-semibold text-[var(--gl-fg)]">
+                    Default Lookup Mode
                   </div>
                   <SegmentedControl
                     value={settings.defaultMode}
@@ -534,18 +525,13 @@ function SettingsPage() {
             </section>
 
             {/* Section 2: Appearance */}
-            <section className="space-y-3">
-              <h3 className="m-0 text-[11px] font-bold uppercase tracking-wider text-[var(--gl-fg-muted)]">
+            <section className="flex flex-col gap-2.5">
+              <h3 className="m-0 px-1 text-[11px] font-bold uppercase tracking-wider text-[var(--gl-fg-muted)]">
                 Appearance
               </h3>
               <div className="rounded-2xl bg-[var(--gl-surface-subtle)] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div>
-                    <div className="text-xs font-semibold text-[var(--gl-fg)]">Theme</div>
-                    <div className="text-[11px] text-[var(--gl-fg-muted)]">
-                      Applies across hover popover, popup, vocabulary, and settings.
-                    </div>
-                  </div>
+                  <div className="text-xs font-semibold text-[var(--gl-fg)]">Theme</div>
                   <SegmentedControl
                     value={settings.theme}
                     onValueChange={(val) => void updateSettings({ theme: val })}
@@ -567,12 +553,12 @@ function SettingsPage() {
             </section>
 
             {/* Section 3: Interaction */}
-            <section className="space-y-3">
-              <h3 className="m-0 text-[11px] font-bold uppercase tracking-wider text-[var(--gl-fg-muted)]">
+            <section className="flex flex-col gap-2.5">
+              <h3 className="m-0 px-1 text-[11px] font-bold uppercase tracking-wider text-[var(--gl-fg-muted)]">
                 Interaction
               </h3>
-              <div className="space-y-4 rounded-2xl bg-[var(--gl-surface-subtle)] p-4">
-                <div className="space-y-1.5">
+              <div className="flex flex-col gap-4 rounded-2xl bg-[var(--gl-surface-subtle)] p-4">
+                <div className="flex flex-col gap-1.5">
                   <label className="block text-xs font-semibold text-[var(--gl-fg)]">
                     Selection Trigger Mode
                   </label>
@@ -585,13 +571,8 @@ function SettingsPage() {
                   />
                 </div>
 
-                <div className="space-y-2.5 border-t border-[var(--gl-border)] pt-3.5">
-                  <div>
-                    <div className="text-xs font-semibold text-[var(--gl-fg)]">Disabled Domains</div>
-                    <div className="text-[11px] text-[var(--gl-fg-muted)]">
-                      Suppress automatic hover triggers on specific websites.
-                    </div>
-                  </div>
+                <div className="flex flex-col gap-2.5 border-t border-[var(--gl-border)] pt-4">
+                  <div className="text-xs font-semibold text-[var(--gl-fg)]">Disabled Domains</div>
                   <form onSubmit={handleAddDomain} className="flex gap-2">
                     <Input
                       type="text"
@@ -680,7 +661,7 @@ function SettingsPage() {
                                 : 'Cloud'}
                           </Badge>
                         </div>
-                        <p className="mt-1 mb-0 text-xs leading-relaxed text-[var(--gl-fg-muted)]">
+                        <p className="mt-1.5 mb-0 text-xs leading-snug text-[var(--gl-fg-muted)]">
                           {p.description}
                         </p>
                       </div>
@@ -752,73 +733,67 @@ function SettingsPage() {
           });
 
           return (
-            <div key="tab-providers" className="space-y-5">
-              <div>
-                <h2 className="m-0 text-lg font-bold text-[var(--gl-fg)]">
+            <div key="tab-providers" className="flex w-full flex-col gap-5">
+              <div className="flex min-h-8 items-center justify-between gap-3">
+                <h2 className="m-0 text-lg font-bold tracking-tight text-[var(--gl-fg)]">
                   Translation & Dictionary Providers
                 </h2>
-                <p className="mt-1 mb-0 text-xs text-[var(--gl-fg-muted)]">
-                  Enable, configure, test, and prioritize offline and online providers per language pair.
-                </p>
               </div>
 
               {/* Consistent segmented sub-tab bar with sliding pill */}
-              <SegmentedControl
-                value={providerSubTab}
-                onValueChange={setProviderSubTab}
-                options={providerTabs.map((pt) => ({
-                  value: pt.id,
-                  label: pt.label,
-                  badge: pt.countText,
-                }))}
-                size="sm"
-                surface="subtle"
-                role="tablist"
-                ariaLabel="Provider sections"
-              />
+              <div>
+                <SegmentedControl
+                  value={providerSubTab}
+                  onValueChange={setProviderSubTab}
+                  options={providerTabs.map((pt) => ({
+                    value: pt.id,
+                    label: pt.label,
+                    badge: pt.countText,
+                  }))}
+                  size="sm"
+                  surface="subtle"
+                  role="tablist"
+                  ariaLabel="Provider sections"
+                />
+              </div>
 
               <div>
               {providerSubTab === 'dictionary' && renderProviderCards(dictProviders)}
               {providerSubTab === 'translation' && renderProviderCards(transProviders)}
 
               {providerSubTab === 'routing' && (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <p className="m-0 text-xs text-[var(--gl-fg-muted)]">
-                      Click any language pair to expand, then drag providers to adjust priority order.
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <SegmentedControl
-                        value={routingKindFilter}
-                        onValueChange={setRoutingKindFilter}
-                        options={[
-                          { value: 'dictionary', label: 'Dictionary' },
-                          { value: 'translation', label: 'Translation' },
-                        ]}
-                        size="xs"
-                        surface="subtle"
-                        role="radiogroup"
-                        ariaLabel="Routing provider kind"
-                      />
+                <div className="flex flex-col gap-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <SegmentedControl
+                      value={routingKindFilter}
+                      onValueChange={setRoutingKindFilter}
+                      options={[
+                        { value: 'dictionary', label: 'Dictionary' },
+                        { value: 'translation', label: 'Translation' },
+                      ]}
+                      size="xs"
+                      surface="subtle"
+                      role="radiogroup"
+                      ariaLabel="Routing provider kind"
+                    />
 
-                      <SegmentedControl
-                        value={routingLangFilter}
-                        onValueChange={setRoutingLangFilter}
-                        options={[
-                          { value: 'all', label: 'All' },
-                          { value: 'en', label: 'English' },
-                          { value: 'zh', label: 'Chinese' },
-                          { value: 'ja', label: 'Japanese' },
-                        ]}
-                        size="xs"
-                        surface="subtle"
-                        role="radiogroup"
-                        ariaLabel="Routing language filter"
-                      />
-                    </div>
+                    <SegmentedControl
+                      value={routingLangFilter}
+                      onValueChange={setRoutingLangFilter}
+                      options={[
+                        { value: 'all', label: 'All' },
+                        { value: 'en', label: 'English' },
+                        { value: 'zh', label: 'Chinese' },
+                        { value: 'ja', label: 'Japanese' },
+                      ]}
+                      size="xs"
+                      surface="subtle"
+                      role="radiogroup"
+                      ariaLabel="Routing language filter"
+                    />
                   </div>
 
-                  <div className="space-y-2.5">
+                  <div className="flex flex-col gap-2.5">
                     {filteredRouting.map((pair) => (
                       <RoutingPairCard
                         key={pair.key}
@@ -902,43 +877,19 @@ function SettingsPage() {
             },
           ];
 
-          const activeSpecGroup: Record<
-            Exclude<DictSubTab, 'custom'>,
-            { subtitle: string; specs: OfflinePackSpec[] }
-          > = {
-            en: {
-              subtitle:
-                'Standardized fields: IPA (UK/US), POS, glosses, examples, synonyms, inflections.',
-              specs: enSpecs,
-            },
-            zh: {
-              subtitle:
-                'Standardized fields: Simplified Chinese headword, tone-colored Pinyin, POS, glosses, examples.',
-              specs: zhSpecs,
-            },
-            ja: {
-              subtitle:
-                'Standardized fields: Kanji headword, Kana furigana, pitch accent SVG, POS, glosses, Kanji breakdown.',
-              specs: jaSpecs,
-            },
-            enrichments: {
-              subtitle:
-                'Automatically joined across all downloaded dictionaries of the matching language (Pitch Accent SVG, Kanji Breakdown, UK/US IPA).',
-              specs: enrichSpecs,
-            },
+          const activeSpecs: Record<Exclude<DictSubTab, 'custom'>, OfflinePackSpec[]> = {
+            en: enSpecs,
+            zh: zhSpecs,
+            ja: jaSpecs,
+            enrichments: enrichSpecs,
           };
 
           return (
-            <div key="tab-dictionaries" className="space-y-5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h2 className="m-0 text-lg font-bold text-[var(--gl-fg)]">
-                    Offline Dictionaries
-                  </h2>
-                  <p className="mt-1 mb-0 text-xs text-[var(--gl-fg-muted)]">
-                    Download full open-licensed dictionaries directly from upstream into Glossa’s standardized IndexedDB tables for instant offline lookups.
-                  </p>
-                </div>
+            <div key="tab-dictionaries" className="flex w-full flex-col gap-5">
+              <div className="flex min-h-8 flex-wrap items-center justify-between gap-3">
+                <h2 className="m-0 text-lg font-bold tracking-tight text-[var(--gl-fg)]">
+                  Offline Dictionaries
+                </h2>
                 <div className="flex items-center gap-2">
                   <Badge variant="azure">
                     {readyCount} / {dictSpecs.length} Installed
@@ -950,20 +901,22 @@ function SettingsPage() {
               </div>
 
               {/* Consistent segmented sub-tab bar with sliding pill */}
-              <SegmentedControl
-                value={dictSubTab}
-                onValueChange={setDictSubTab}
-                options={subTabs.map((st) => ({
-                  value: st.id,
-                  label: st.label,
-                  icon: st.activeJob ? <Loader2 className="h-3 w-3 animate-spin" /> : undefined,
-                  badge: st.countText,
-                }))}
-                size="sm"
-                surface="subtle"
-                role="tablist"
-                ariaLabel="Offline dictionary categories"
-              />
+              <div>
+                <SegmentedControl
+                  value={dictSubTab}
+                  onValueChange={setDictSubTab}
+                  options={subTabs.map((st) => ({
+                    value: st.id,
+                    label: st.label,
+                    icon: st.activeJob ? <Loader2 className="h-3 w-3 animate-spin" /> : undefined,
+                    badge: st.countText,
+                  }))}
+                  size="sm"
+                  surface="subtle"
+                  role="tablist"
+                  ariaLabel="Offline dictionary categories"
+                />
+              </div>
 
               {packMsg && (
                 <div className="rounded-xl bg-[var(--gl-primary-soft)] px-4 py-2.5 text-xs font-medium text-[var(--gl-primary)]">
@@ -972,29 +925,24 @@ function SettingsPage() {
               )}
 
               {dictSubTab !== 'custom' ? (
-                <section className="space-y-3">
-                  <p className="m-0 text-xs text-[var(--gl-fg-muted)]">
-                    {activeSpecGroup[dictSubTab].subtitle}
-                  </p>
-                  <div className="grid grid-cols-1 gap-3">
-                    {activeSpecGroup[dictSubTab].specs.map((spec) => (
-                      <OfflinePackCard
-                        key={spec.packId}
-                        spec={spec}
-                        record={packMap.get(spec.packId)}
-                        onDownload={handleDownloadPack}
-                        onCancel={handleCancelPack}
-                        onDelete={handleDeletePack}
-                      />
-                    ))}
-                  </div>
+                <section className="grid grid-cols-1 gap-3">
+                  {activeSpecs[dictSubTab].map((spec) => (
+                    <OfflinePackCard
+                      key={spec.packId}
+                      spec={spec}
+                      record={packMap.get(spec.packId)}
+                      onDownload={handleDownloadPack}
+                      onCancel={handleCancelPack}
+                      onDelete={handleDeletePack}
+                    />
+                  ))}
                 </section>
               ) : (
-                <section className="space-y-3">
+                <section className="flex flex-col gap-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <p className="m-0 text-xs text-[var(--gl-fg-muted)]">
-                      Import custom Yomitan/Yomichan `.zip` archives — normalized once into Glossa’s standard provider-agnostic tables.
-                    </p>
+                    <span className="text-xs text-[var(--gl-fg-muted)]">
+                      Yomitan / Yomichan format
+                    </span>
                     <input
                       ref={yomitanInputRef}
                       type="file"
@@ -1003,14 +951,14 @@ function SettingsPage() {
                       className="hidden"
                     />
                     <Button variant="primary" size="sm" onClick={() => yomitanInputRef.current?.click()}>
-                      <Upload className="h-3.5 w-3.5" />
+                      <Download className="h-3.5 w-3.5" />
                       Import .zip Archive
                     </Button>
                   </div>
 
                   {importedPacks.length === 0 ? (
                     <div className="rounded-2xl bg-[var(--gl-surface-subtle)] p-8 text-center text-xs text-[var(--gl-fg-muted)]">
-                      No custom archives imported yet. Supports `term_bank_*.json`, `kanji_bank_*.json`, and `term_meta_bank_*.json` (pitch, IPA).
+                      No custom archives imported yet.
                     </div>
                   ) : (
                     <div className="divide-y divide-[var(--gl-border)] overflow-hidden rounded-2xl bg-[var(--gl-surface-subtle)]">
@@ -1091,10 +1039,7 @@ function SettingsPage() {
                 </section>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--gl-border)] pt-3 text-[11px] text-[var(--gl-fg-muted)]">
-                <span>
-                  Offline packs are downloaded directly from upstream projects into your browser’s local IndexedDB.
-                </span>
+              <div className="flex items-center justify-end border-t border-[var(--gl-border)] pt-4 text-[11px] text-[var(--gl-fg-muted)]">
                 <a
                   href={chrome.runtime?.getURL?.('THIRD_PARTY_NOTICES.txt') ?? 'THIRD_PARTY_NOTICES.txt'}
                   target="_blank"
@@ -1117,33 +1062,31 @@ function SettingsPage() {
           const hasClientId = Boolean(oneDriveClientId.trim() || od?.hasBuiltInClientId);
 
           return (
-            <div className="w-full space-y-6">
-              <div>
-                <h2 className="m-0 text-lg font-bold text-[var(--gl-fg)]">Sync</h2>
-                <p className="mt-1 mb-0 text-xs text-[var(--gl-fg-muted)]">
-                  Sync extension preferences automatically with your browser account, and back up your saved vocabulary via OneDrive.
-                </p>
+            <div className="flex w-full flex-col gap-6">
+              <div className="flex min-h-8 items-center justify-between gap-3">
+                <h2 className="m-0 text-lg font-bold tracking-tight text-[var(--gl-fg)]">Sync</h2>
               </div>
 
               {/* Channel A: Extension Settings Sync via Edge / Chrome Account */}
-              <section className="space-y-3">
-                <h3 className="m-0 text-[11px] font-bold uppercase tracking-wider text-[var(--gl-fg-muted)]">
+              <section className="flex flex-col gap-2.5">
+                <h3 className="m-0 px-1 text-[11px] font-bold uppercase tracking-wider text-[var(--gl-fg-muted)]">
                   Extension Settings (Edge / Chrome Account)
                 </h3>
-                <div className="space-y-3 rounded-2xl bg-[var(--gl-surface-subtle)] p-5 text-xs">
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-bold text-[var(--gl-fg)]">
-                          Browser Account Sync
+                <div className="rounded-2xl bg-[var(--gl-surface-subtle)] p-4 text-xs">
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-[var(--gl-fg)]">
+                        Browser Account Sync
+                      </span>
+                      <Badge variant={settingsSync?.enabled ? 'success' : 'neutral'}>
+                        {settingsSync?.enabled ? 'Enabled' : 'Local Only'}
+                      </Badge>
+                      {settingsSync?.enabled && (
+                        <span className="font-mono text-[11px] text-[var(--gl-fg-muted)]">
+                          {(settingsSync.usedBytes / 1024).toFixed(1)} KB /{' '}
+                          {Math.round(settingsSync.maxBytes / 1024)} KB
                         </span>
-                        <Badge variant={settingsSync?.enabled ? 'success' : 'neutral'}>
-                          {settingsSync?.enabled ? 'Enabled' : 'Local Only'}
-                        </Badge>
-                      </div>
-                      <p className="m-0 leading-relaxed text-[var(--gl-fg-muted)]">
-                        Syncs target language, default mode, theme, provider routing order, and disabled domains across your signed-in Edge or Chrome profiles.
-                      </p>
+                      )}
                     </div>
                     <GlSwitch
                       checked={Boolean(settingsSync?.enabled ?? true)}
@@ -1154,24 +1097,12 @@ function SettingsPage() {
                       }}
                     />
                   </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--gl-border)] pt-3 text-[11px] text-[var(--gl-fg-muted)]">
-                    <span>
-                      Offline dictionaries, lookup cache, and OAuth tokens always stay local to this device.
-                    </span>
-                    {settingsSync?.enabled && (
-                      <span className="shrink-0 font-mono">
-                        {(settingsSync.usedBytes / 1024).toFixed(1)} KB /{' '}
-                        {Math.round(settingsSync.maxBytes / 1024)} KB
-                      </span>
-                    )}
-                  </div>
                 </div>
               </section>
 
               {/* Channel B: Vocabulary Sync via OneDrive App Folder */}
-              <section className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+              <section className="flex flex-col gap-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                   <h3 className="m-0 text-[11px] font-bold uppercase tracking-wider text-[var(--gl-fg-muted)]">
                     Vocabulary Sync (OneDrive)
                   </h3>
@@ -1194,32 +1125,26 @@ function SettingsPage() {
                   )}
                 </div>
 
-                <div className="space-y-4 rounded-2xl bg-[var(--gl-surface-subtle)] p-5 text-xs">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-bold text-[var(--gl-fg)]">
-                          Microsoft OneDrive
-                        </span>
-                        {connected && !needsReconnect && (
-                          <Badge variant="success">
-                            <CheckCircle2 className="h-3 w-3" />
-                            Connected
-                          </Badge>
-                        )}
-                        {connected && needsReconnect && (
-                          <Badge variant="warning">Reconnect Needed</Badge>
-                        )}
-                        {!connected && <Badge variant="neutral">Not Connected</Badge>}
-                      </div>
-                      <p className="m-0 leading-relaxed text-[var(--gl-fg-muted)]">
-                        Stores only minimal word records in your private sandboxed{' '}
-                        <code className="rounded bg-[var(--gl-surface)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--gl-fg-secondary)]">
-                          Apps/Glossa/{ONEDRIVE_SYNC_FILENAME}
-                        </code>{' '}
-                        folder using least-privilege OAuth 2.0 PKCE (<code className="font-mono text-[11px]">Files.ReadWrite.AppFolder</code>).
-                      </p>
+                <div className="flex flex-col gap-4 rounded-2xl bg-[var(--gl-surface-subtle)] p-4 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-[var(--gl-fg)]">
+                        Microsoft OneDrive
+                      </span>
+                      {connected && !needsReconnect && (
+                        <Badge variant="success">
+                          <CheckCircle2 className="h-3 w-3" />
+                          Connected
+                        </Badge>
+                      )}
+                      {connected && needsReconnect && (
+                        <Badge variant="warning">Reconnect Needed</Badge>
+                      )}
+                      {!connected && <Badge variant="neutral">Not Connected</Badge>}
                     </div>
+                    <code className="rounded bg-[var(--gl-surface)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--gl-fg-muted)]">
+                      Apps/Glossa/{ONEDRIVE_SYNC_FILENAME}
+                    </code>
                   </div>
 
                   {(syncActionError || syncStatus?.lastError) && (
@@ -1229,9 +1154,9 @@ function SettingsPage() {
                   )}
 
                   {connected ? (
-                    <div className="space-y-4 border-t border-[var(--gl-border)] pt-4">
+                    <div className="flex flex-col gap-4 border-t border-[var(--gl-border)] pt-4">
                       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[var(--gl-surface)] px-3.5 py-3">
-                        <div className="min-w-0 space-y-0.5">
+                        <div className="flex min-w-0 flex-col gap-0.5">
                           <div className="truncate font-semibold text-[var(--gl-fg)]">
                             {od?.accountName || od?.accountEmail || 'Microsoft Account'}
                           </div>
@@ -1282,13 +1207,8 @@ function SettingsPage() {
                       </div>
 
                       <div className="flex items-center justify-between gap-4">
-                        <div>
-                          <div className="font-semibold text-[var(--gl-fg)]">
-                            Automatic Vocabulary Sync
-                          </div>
-                          <div className="text-[11px] text-[var(--gl-fg-muted)]">
-                            Push changes 15 seconds after edits and pull automatically every 15 minutes or when opening Vocabulary.
-                          </div>
+                        <div className="font-semibold text-[var(--gl-fg)]">
+                          Automatic Vocabulary Sync
                         </div>
                         <GlSwitch
                           checked={settings.sync.autoSync}
@@ -1302,10 +1222,10 @@ function SettingsPage() {
                       </div>
                     </div>
                   ) : (
-                    <div className="space-y-4 border-t border-[var(--gl-border)] pt-4">
+                    <div className="flex flex-col gap-4 border-t border-[var(--gl-border)] pt-4">
                       {!od?.hasBuiltInClientId && (
-                        <div className="space-y-3">
-                          <div className="space-y-1.5">
+                        <div className="flex flex-col gap-3.5">
+                          <div className="flex flex-col gap-1.5">
                             <label className="block font-semibold text-[var(--gl-fg)]">
                               Microsoft Entra Application (Client) ID
                             </label>
@@ -1326,15 +1246,12 @@ function SettingsPage() {
                               placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
                               className="bg-[var(--gl-surface)] font-mono text-xs"
                             />
-                            <p className="m-0 text-[11px] text-[var(--gl-fg-muted)]">
-                              Public SPA Client ID (no client secret needed). Synced automatically with your browser settings.
-                            </p>
                           </div>
 
                           {od?.redirectUri && (
-                            <div className="space-y-1.5">
+                            <div className="flex flex-col gap-1.5">
                               <label className="block font-semibold text-[var(--gl-fg)]">
-                                Redirect URI (Single-page application platform)
+                                Redirect URI (SPA)
                               </label>
                               <div className="flex items-center gap-2">
                                 <code className="min-w-0 flex-1 truncate rounded-xl bg-[var(--gl-surface)] px-3 py-2 font-mono text-[11px] text-[var(--gl-fg-secondary)]">
@@ -1377,11 +1294,6 @@ function SettingsPage() {
                           )}
                           {oneDriveBusy ? 'Signing in…' : 'Sign in with Microsoft'}
                         </Button>
-                        {!hasClientId && (
-                          <span className="text-[11px] text-[var(--gl-fg-muted)]">
-                            Enter your Entra Client ID above to connect OneDrive.
-                          </span>
-                        )}
                       </div>
                     </div>
                   )}

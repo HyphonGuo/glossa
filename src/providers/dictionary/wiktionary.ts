@@ -108,8 +108,7 @@ export function parseWiktionaryRestPayload(
 export class WiktionaryProvider implements DictionaryProvider {
   readonly id = 'wiktionary';
   readonly name = 'Wiktionary (EN / ZH / JA)';
-  readonly description =
-    'Multilingual & monolingual Wiktionary REST API fallback with strict plain-text sanitization (zero raw HTML).';
+  readonly description = 'Multilingual Wiktionary REST API fallback.';
   readonly kind = 'dictionary' as const;
   readonly locality = 'cloud' as const;
   readonly requiresApiKey = false;

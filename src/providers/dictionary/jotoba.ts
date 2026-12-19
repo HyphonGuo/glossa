@@ -90,8 +90,7 @@ function convertJotobaPitch(rawPitch?: JotobaPitchPart[]): PitchAccent[] | undef
 export class JotobaProvider implements DictionaryProvider {
   readonly id = 'jotoba';
   readonly name = 'Jotoba';
-  readonly description =
-    'Rich Japanese dictionary with Furigana, inline pitch accent graphs, audio pronunciation, and kanji breakdown.';
+  readonly description = 'Japanese dictionary with pitch accent, audio, and kanji.';
   readonly kind = 'dictionary' as const;
   readonly locality = 'cloud' as const;
   readonly requiresApiKey = false;

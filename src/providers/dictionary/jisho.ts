@@ -31,7 +31,7 @@ interface JishoResponse {
 export class JishoProvider implements DictionaryProvider {
   readonly id = 'jisho';
   readonly name = 'Jisho';
-  readonly description = 'Fallback Japanese-English dictionary powered by JMdict via Jisho API.';
+  readonly description = 'JMdict Japanese–English lookup.';
   readonly kind = 'dictionary' as const;
   readonly locality = 'cloud' as const;
   readonly requiresApiKey = false;

@@ -415,13 +415,13 @@ function VocabularyPage() {
               onClick={() => fileInputRef.current?.click()}
               className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-[var(--gl-fg)] transition-colors hover:bg-[var(--gl-surface-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--gl-primary)]"
             >
-              <Upload className="h-3.5 w-3.5 text-[var(--gl-primary)]" />
+              <Download className="h-3.5 w-3.5 text-[var(--gl-primary)]" />
               <span>Import</span>
             </button>
 
             <span className="h-4 w-px bg-[var(--gl-border)]" aria-hidden="true" />
 
-            <BaseMenu.Root>
+            <BaseMenu.Root modal={false}>
               <BaseMenu.Trigger
                 disabled={items.length === 0 || exportingFormat !== null}
                 className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md px-2.5 text-xs font-medium text-[var(--gl-fg)] transition-colors hover:bg-[var(--gl-surface-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--gl-primary)] disabled:pointer-events-none disabled:opacity-45"
@@ -429,7 +429,7 @@ function VocabularyPage() {
                 {exportingFormat !== null ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--gl-primary)]" />
                 ) : (
-                  <Download className="h-3.5 w-3.5 text-[var(--gl-primary)]" />
+                  <Upload className="h-3.5 w-3.5 text-[var(--gl-primary)]" />
                 )}
                 <span>Export</span>
                 <ChevronDown className="h-3 w-3 text-[var(--gl-fg-muted)]" />

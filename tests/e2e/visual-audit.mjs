@@ -21,7 +21,7 @@ function startTestServer() {
   <meta charset="utf-8" />
   <title>Glossa Visual Stress Test Page</title>
   <style>
-    body { font-family: system-ui, sans-serif; padding: 48px; background: #141923; color: #e2e8f0; font-size: 18px; line-height: 1.8; }
+    body { font-family: system-ui, sans-serif; padding: 48px; min-height: 2400px; background: #141923; color: #e2e8f0; font-size: 18px; line-height: 1.8; }
     p { max-width: 720px; margin-bottom: 24px; }
   </style>
 </head>
@@ -332,6 +332,13 @@ async function main() {
       `cardWidth=${stateDefault.cardWidth}px`,
     );
 
+    const scrollStateBefore = await webPage.evaluate(() => ({
+      htmlOverflowY: getComputedStyle(document.documentElement).overflowY,
+      bodyOverflowY: getComputedStyle(document.body).overflowY,
+      scrollbarWidth: window.innerWidth - document.documentElement.clientWidth,
+      locked: document.documentElement.hasAttribute('data-base-ui-scroll-locked'),
+    }));
+
     // Open Source dropdown inside Shadow DOM
     await webPage.evaluate(() => {
       const sr = document.querySelector('glossa-popover')?.shadowRoot;
@@ -339,6 +346,21 @@ async function main() {
     });
     await webPage.waitForTimeout(200);
     await webPage.screenshot({ path: `${SCREENSHOT_DIR}/hover-dropdown-dark.png` });
+
+    const scrollStateOpen = await webPage.evaluate(() => ({
+      htmlOverflowY: getComputedStyle(document.documentElement).overflowY,
+      bodyOverflowY: getComputedStyle(document.body).overflowY,
+      scrollbarWidth: window.innerWidth - document.documentElement.clientWidth,
+      locked: document.documentElement.hasAttribute('data-base-ui-scroll-locked'),
+    }));
+    check(
+      'Hover dropdown does NOT lock host website scroll or hide its scrollbar',
+      scrollStateOpen.htmlOverflowY === scrollStateBefore.htmlOverflowY &&
+        scrollStateOpen.bodyOverflowY === scrollStateBefore.bodyOverflowY &&
+        scrollStateOpen.scrollbarWidth === scrollStateBefore.scrollbarWidth &&
+        !scrollStateOpen.locked,
+      `before=${JSON.stringify(scrollStateBefore)}, open=${JSON.stringify(scrollStateOpen)}`,
+    );
 
     const hoverDropdownGeo = await webPage.evaluate(() => {
       const sr = document.querySelector('glossa-popover')?.shadowRoot;

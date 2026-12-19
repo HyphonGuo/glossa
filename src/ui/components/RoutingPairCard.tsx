@@ -208,11 +208,6 @@ export function RoutingPairCard({
       >
         <div className="glossa-accordion-inner">
           <div className="border-t border-[var(--gl-border)] px-4 pt-3 pb-4">
-            {canReorder && (
-              <p className="mt-0 mb-2 text-[11px] text-[var(--gl-fg-muted)]">
-                Drag rows to adjust lookup priority (top provider runs first).
-              </p>
-            )}
             <ol
             ref={listRef}
             className={`relative m-0 list-none space-y-1.5 p-0 ${dragState ? 'select-none' : ''}`}

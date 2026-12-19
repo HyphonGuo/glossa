@@ -200,8 +200,7 @@ export async function downloadBuiltInTranslatorWithGesture(
 export class BuiltInAiTranslationProvider implements TranslationProvider {
   readonly id = 'builtin-ai';
   readonly name = 'Browser Translator';
-  readonly description =
-    'Free on-device translation powered by Chrome (138+) / Edge (148+) Built-in Translator API. Keeps text strictly private on your machine.';
+  readonly description = 'On-device Chrome/Edge Built-in Translator API.';
   readonly kind = 'translation' as const;
   readonly locality = 'on-device-ai' as const;
   readonly requiresApiKey = false;

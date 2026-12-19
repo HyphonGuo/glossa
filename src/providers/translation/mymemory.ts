@@ -16,8 +16,7 @@ function toMyMemoryCode(lang: ConcreteLang): string {
 export class MyMemoryTranslationProvider implements TranslationProvider {
   readonly id = 'mymemory';
   readonly name = 'MyMemory';
-  readonly description =
-    'Zero-config free translation fallback (5,000 chars/day anonymous, or 50,000 chars/day with an email address).';
+  readonly description = 'Free cloud translation (5k/day, 50k with email).';
   readonly kind = 'translation' as const;
   readonly locality = 'cloud' as const;
   readonly requiresApiKey = false;
@@ -29,7 +28,7 @@ export class MyMemoryTranslationProvider implements TranslationProvider {
       label: 'Contact Email (Optional)',
       type: 'string',
       placeholder: 'you@example.com',
-      helpText: 'Optional email passed to MyMemory `de` parameter to raise free daily quota to 50,000 chars.',
+      helpText: 'Optional; raises daily quota to 50,000 chars.',
     },
   ];
 

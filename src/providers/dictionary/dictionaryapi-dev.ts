@@ -43,8 +43,7 @@ function inferRegionFromAudio(url?: string): 'us' | 'uk' | undefined {
 export class DictionaryApiDevProvider implements DictionaryProvider {
   readonly id = 'dictionaryapi-dev';
   readonly name = 'DictionaryAPI';
-  readonly description =
-    'Monolingual English definitions, IPA phonetics, US/UK pronunciation audio, and example sentences.';
+  readonly description = 'English definitions, IPA, audio, and examples.';
   readonly kind = 'dictionary' as const;
   readonly locality = 'cloud' as const;
   readonly requiresApiKey = false;

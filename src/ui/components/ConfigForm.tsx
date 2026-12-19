@@ -70,30 +70,24 @@ export function ConfigForm({
   };
 
   if (schema.length === 0) {
+    if (!onTest) return null;
     return (
-      <div className="mt-3 flex items-center justify-between border-t border-[var(--gl-border)] pt-3">
-        <span className="text-xs text-[var(--gl-fg-muted)]">No configuration required</span>
-        {onTest && (
-          <div className="flex items-center gap-2">
-            {status && (
-              <span
-                className={`text-xs font-medium ${status.ok ? 'text-[var(--gl-success)]' : 'text-[var(--gl-danger)]'}`}
-              >
-                {status.text}
-              </span>
-            )}
-            <Button
-              variant="outline"
-              size="xs"
-              onClick={handleTest}
-              disabled={testing}
-              className="bg-[var(--gl-surface)] hover:bg-[var(--gl-surface-hover)]"
-            >
-              {testing && <Loader2 className="h-3 w-3 animate-spin" />}
-              {testing ? 'Checking…' : 'Test'}
-            </Button>
-          </div>
-        )}
+      <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--gl-border)] pt-3">
+        <span
+          className={`text-xs font-medium ${status?.ok ? 'text-[var(--gl-success)]' : 'text-[var(--gl-danger)]'}`}
+        >
+          {status?.text ?? ''}
+        </span>
+        <Button
+          variant="outline"
+          size="xs"
+          onClick={handleTest}
+          disabled={testing}
+          className="bg-[var(--gl-surface)] hover:bg-[var(--gl-surface-hover)]"
+        >
+          {testing && <Loader2 className="h-3 w-3 animate-spin" />}
+          {testing ? 'Checking…' : 'Test'}
+        </Button>
       </div>
     );
   }

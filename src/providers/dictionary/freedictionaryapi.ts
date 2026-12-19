@@ -34,8 +34,7 @@ interface FreeDictV1Response {
 export class FreeDictionaryApiProvider implements DictionaryProvider {
   readonly id = 'freedictionaryapi';
   readonly name = 'FreeDictionaryAPI.com';
-  readonly description =
-    'Multilingual Wiktionary-backed JSON dictionary fallback supporting English and Chinese headwords.';
+  readonly description = 'Wiktionary-backed EN/ZH fallback dictionary.';
   readonly kind = 'dictionary' as const;
   readonly locality = 'cloud' as const;
   readonly requiresApiKey = false;

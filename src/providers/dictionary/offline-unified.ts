@@ -86,8 +86,7 @@ function extractUniqueKanji(text: string, limit = 6): string[] {
 export class StandardizedOfflineDictionaryProvider implements DictionaryProvider {
   readonly id = 'offline-dict';
   readonly name = 'Offline Dictionaries';
-  readonly description =
-    'Provider-agnostic local IndexedDB dictionaries covering all 9 EN / ZH / JA language pairs plus imported archives and shared enrichments.';
+  readonly description = 'Local offline dictionaries and imported packs.';
   readonly kind = 'dictionary' as const;
   readonly locality = 'offline' as const;
   readonly requiresApiKey = false;

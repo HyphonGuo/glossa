@@ -36,6 +36,7 @@ export function GlSelect<T extends string = string>({
 
   return (
     <BaseSelect.Root
+      modal={false}
       value={value}
       onValueChange={(next) => {
         if (next != null) onValueChange(next as T);
