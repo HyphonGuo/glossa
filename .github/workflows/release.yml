@@ -27,6 +27,10 @@ jobs:
   build-and-publish:
     name: Verify, Pack & Publish GitHub Release
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      is_prerelease: ${{ steps.version.outputs.is_prerelease }}
     steps:
       - name: Checkout tagged ref
         uses: actions/checkout@v7
@@ -218,3 +222,48 @@ jobs:
 
             gh release create "${ARGS[@]}"
           fi
+
+  publish-edge:
+    name: Publish to Microsoft Edge Add-ons
+    needs: build-and-publish
+    if: >-
+      needs.build-and-publish.outputs.is_prerelease != 'true' &&
+      !(github.event_name == 'workflow_dispatch' && inputs.draft)
+    runs-on: ubuntu-latest
+    environment: edge-addons
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout tagged ref
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: glossa-release-${{ needs.build-and-publish.outputs.tag }}
+          path: release-assets
+
+      - name: Submit package to Microsoft Edge Add-ons
+        env:
+          VERSION: ${{ needs.build-and-publish.outputs.version }}
+          EDGE_PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
+          EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
+          EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$EDGE_PRODUCT_ID" ] || [ -z "$EDGE_CLIENT_ID" ] || [ -z "$EDGE_API_KEY" ]; then
+            echo "::error::Missing Edge Add-ons secrets (EDGE_PRODUCT_ID, EDGE_CLIENT_ID, EDGE_API_KEY) in the edge-addons environment."
+            exit 1
+          fi
+          npx wxt submit --edge-zip "release-assets/glossa-${VERSION}-edge.zip"
