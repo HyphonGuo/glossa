@@ -16,15 +16,26 @@ export const DEFAULT_ONEDRIVE_CLIENT_ID = '2407928c-65cf-43bb-88f6-31071836b84f'
 
 export const ONEDRIVE_SYNC_FILENAME = 'glossa-vocabulary.json';
 export const ONEDRIVE_AUTHORITY = 'https://login.microsoftonline.com/common/oauth2/v2.0';
+export const ONEDRIVE_CONSUMERS_TENANT_ID = '9188040d-6c67-4c5b-b112-36a304b66dad';
 export const ONEDRIVE_SCOPES = 'Files.ReadWrite.AppFolder offline_access openid profile email';
 export const ONEDRIVE_PERMISSION_ORIGINS = [
   'https://login.microsoftonline.com/*',
   'https://graph.microsoft.com/*',
 ];
+export const SILENT_AUTH_TIMEOUT_MS = 10_000;
 
 const GRAPH_BASE = 'https://graph.microsoft.com/v1.0';
 const SECRET_BUCKET = 'sync:onedrive';
 const PKCE_SESSION_KEY = 'glossa_onedrive_pkce_v1';
+const TENANT_GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TRANSIENT_AUTH_FLOW_ERR_RE = /could not be loaded|failed to fetch|fetch failed|networkerror|net::err_|offline/i;
+
+class TransientAuthError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TransientAuthError';
+  }
+}
 
 export interface OneDriveAccountInfo {
   connected: boolean;
@@ -32,6 +43,29 @@ export interface OneDriveAccountInfo {
   accountEmail?: string;
   expiresAt?: number;
   needsReconnect?: boolean;
+}
+
+export function getOneDriveAuthority(tenantId?: string): string {
+  const clean = (tenantId ?? '').trim();
+  if (!clean) return ONEDRIVE_AUTHORITY;
+  if (clean.toLowerCase() === ONEDRIVE_CONSUMERS_TENANT_ID) {
+    return 'https://login.microsoftonline.com/consumers/oauth2/v2.0';
+  }
+  if (TENANT_GUID_RE.test(clean)) {
+    return `https://login.microsoftonline.com/${clean}/oauth2/v2.0`;
+  }
+  return ONEDRIVE_AUTHORITY;
+}
+
+function isTransientAuthError(err: unknown): boolean {
+  if (err instanceof SyncAuthRequiredError) return false;
+  if (err instanceof TransientAuthError) return true;
+  if (err instanceof DOMException && err.name === 'AbortError') return true;
+  if (err instanceof Error) {
+    if (err.name === 'AbortError') return true;
+    return TRANSIENT_AUTH_FLOW_ERR_RE.test(err.message);
+  }
+  return false;
 }
 
 function base64UrlEncode(bytes: Uint8Array): string {
@@ -70,7 +104,11 @@ export async function generatePkcePair(): Promise<{
   return { codeVerifier, codeChallenge, state };
 }
 
-export function parseJwtClaims(idToken?: string): { name?: string; email?: string } {
+export function parseJwtClaims(idToken?: string): {
+  name?: string;
+  email?: string;
+  tenantId?: string;
+} {
   if (!idToken) return {};
   const parts = idToken.split('.');
   if (parts.length < 2) return {};
@@ -81,7 +119,12 @@ export function parseJwtClaims(idToken?: string): { name?: string; email?: strin
       (typeof json.email === 'string' && json.email.trim()) ||
       (typeof json.preferred_username === 'string' && json.preferred_username.trim()) ||
       undefined;
-    return { name, email };
+    const tenantId = typeof json.tid === 'string' ? json.tid.trim() : undefined;
+    const claims: { name?: string; email?: string; tenantId?: string } = {};
+    if (name) claims.name = name;
+    if (email) claims.email = email;
+    if (tenantId) claims.tenantId = tenantId;
+    return claims;
   } catch {
     return {};
   }
@@ -93,8 +136,11 @@ export function buildOneDriveAuthorizeUrl(params: {
   codeChallenge: string;
   state: string;
   prompt?: 'none' | 'select_account';
+  loginHint?: string;
+  authority?: string;
 }): string {
-  const url = new URL(`${ONEDRIVE_AUTHORITY}/authorize`);
+  const baseAuthority = params.authority || ONEDRIVE_AUTHORITY;
+  const url = new URL(`${baseAuthority}/authorize`);
   url.searchParams.set('client_id', params.clientId);
   url.searchParams.set('response_type', 'code');
   url.searchParams.set('redirect_uri', params.redirectUri);
@@ -105,6 +151,9 @@ export function buildOneDriveAuthorizeUrl(params: {
   url.searchParams.set('state', params.state);
   if (params.prompt) {
     url.searchParams.set('prompt', params.prompt);
+  }
+  if (params.loginHint?.trim()) {
+    url.searchParams.set('login_hint', params.loginHint.trim());
   }
   return url.toString();
 }
@@ -138,6 +187,8 @@ export class OneDriveSyncProvider implements SyncProvider {
   readonly maxPayloadBytes = null;
   readonly configSchema = [];
 
+  private pendingTokenRenewal: Promise<string> | null = null;
+
   constructor(private readonly fetchImpl: typeof fetch = (...args) => fetch(...args)) {}
 
   async getAccountInfo(): Promise<OneDriveAccountInfo> {
@@ -157,12 +208,14 @@ export class OneDriveSyncProvider implements SyncProvider {
 
   /**
    * Executes OAuth 2.0 Authorization Code + PKCE sign-in using chrome.identity.launchWebAuthFlow.
-   * When `interactive` is false, passes `prompt=none` to silently renew expired 24h SPA refresh tokens.
+   * When `interactive` is false, passes `prompt=none` + `login_hint` and allows JS-based
+   * intermediate redirects (`abortOnLoadForNonInteractive: false`) to silently renew 24h SPA refresh tokens.
    */
   async authenticate(
     clientId: string,
     interactive: boolean,
     signal?: AbortSignal,
+    hints?: { loginHint?: string; tenantId?: string },
   ): Promise<OneDriveAccountInfo> {
     const resolvedClientId = resolveOneDriveClientId(clientId);
     if (!resolvedClientId) {
@@ -172,11 +225,17 @@ export class OneDriveSyncProvider implements SyncProvider {
       throw new Error('Browser identity API is unavailable in this context.');
     }
 
+    const prev = await getProviderSecrets(SECRET_BUCKET);
+    const loginHint = interactive ? undefined : (hints?.loginHint ?? prev.accountEmail) || undefined;
+    const authority = interactive
+      ? ONEDRIVE_AUTHORITY
+      : getOneDriveAuthority(hints?.tenantId ?? prev.tenantId);
+
     const redirectUri = getOneDriveRedirectUri();
     const { codeVerifier, codeChallenge, state } = await generatePkcePair();
 
     await chrome.storage?.session?.set({
-      [PKCE_SESSION_KEY]: { codeVerifier, state, redirectUri, at: Date.now() },
+      [PKCE_SESSION_KEY]: { codeVerifier, state, redirectUri, authority, at: Date.now() },
     });
 
     const authUrl = buildOneDriveAuthorizeUrl({
@@ -185,12 +244,21 @@ export class OneDriveSyncProvider implements SyncProvider {
       codeChallenge,
       state,
       prompt: interactive ? 'select_account' : 'none',
+      loginHint,
+      authority,
     });
 
-    const callbackUrl = await chrome.identity.launchWebAuthFlow({
-      url: authUrl,
-      interactive,
-    });
+    const callbackUrl = await chrome.identity.launchWebAuthFlow(
+      interactive
+        ? { url: authUrl, interactive: true }
+        : {
+            url: authUrl,
+            interactive: false,
+            // Microsoft silent SSO often redirects via an intermediate HTML/JS page (e.g. login.live.com)
+            abortOnLoadForNonInteractive: false,
+            timeoutMsForNonInteractive: SILENT_AUTH_TIMEOUT_MS,
+          },
+    );
 
     if (!callbackUrl) {
       throw new SyncAuthRequiredError('Microsoft sign-in was cancelled.');
@@ -207,40 +275,58 @@ export class OneDriveSyncProvider implements SyncProvider {
     const code = parsed.searchParams.get('code');
 
     const stored = (await chrome.storage?.session?.get(PKCE_SESSION_KEY))?.[PKCE_SESSION_KEY] as
-      | { codeVerifier?: string; state?: string; redirectUri?: string }
+      | { codeVerifier?: string; state?: string; redirectUri?: string; authority?: string }
       | undefined;
     await chrome.storage?.session?.remove(PKCE_SESSION_KEY);
 
     const expectedState = stored?.state ?? state;
     const verifier = stored?.codeVerifier ?? codeVerifier;
     const effectiveRedirect = stored?.redirectUri ?? redirectUri;
+    const effectiveAuthority = stored?.authority ?? authority;
 
     if (!code || !returnedState || returnedState !== expectedState) {
       throw new SyncAuthRequiredError('OAuth state verification failed.');
     }
 
-    const tokenRes = await this.fetchImpl(`${ONEDRIVE_AUTHORITY}/token`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        client_id: resolvedClientId,
-        grant_type: 'authorization_code',
-        code,
-        redirect_uri: effectiveRedirect,
-        code_verifier: verifier,
-        scope: ONEDRIVE_SCOPES,
-      }).toString(),
-      signal,
-    });
+    let tokenRes: Response;
+    try {
+      tokenRes = await this.fetchImpl(`${effectiveAuthority}/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: resolvedClientId,
+          grant_type: 'authorization_code',
+          code,
+          redirect_uri: effectiveRedirect,
+          code_verifier: verifier,
+          scope: ONEDRIVE_SCOPES,
+        }).toString(),
+        signal,
+      });
+    } catch (err) {
+      throw new TransientAuthError(
+        err instanceof Error ? err.message : 'OneDrive token exchange network error',
+      );
+    }
 
-    const data = (await tokenRes.json()) as TokenResponse;
+    if (tokenRes.status >= 500 || tokenRes.status === 429) {
+      throw new TransientAuthError(
+        `OneDrive auth service temporarily unavailable (HTTP ${tokenRes.status})`,
+      );
+    }
+
+    let data: TokenResponse = {};
+    try {
+      data = (await tokenRes.json()) as TokenResponse;
+    } catch {
+      // Non-JSON error body
+    }
     if (!tokenRes.ok || !data.access_token) {
       throw new SyncAuthRequiredError(
         data.error_description || data.error || `Token exchange failed (HTTP ${tokenRes.status})`,
       );
     }
 
-    const prev = await getProviderSecrets(SECRET_BUCKET);
     const claims = parseJwtClaims(data.id_token);
     const expiresAt = Date.now() + Math.max(60, Number(data.expires_in ?? 3600)) * 1000;
 
@@ -250,6 +336,7 @@ export class OneDriveSyncProvider implements SyncProvider {
       expiresAt: String(expiresAt),
       accountName: claims.name ?? prev.accountName ?? '',
       accountEmail: claims.email ?? prev.accountEmail ?? '',
+      tenantId: claims.tenantId ?? prev.tenantId ?? '',
     });
 
     return {
@@ -276,9 +363,29 @@ export class OneDriveSyncProvider implements SyncProvider {
       }
     }
 
+    if (this.pendingTokenRenewal) {
+      return this.pendingTokenRenewal;
+    }
+
+    const renewalPromise = this.renewAccessToken(clientId, secrets, ctx.signal).finally(() => {
+      if (this.pendingTokenRenewal === renewalPromise) {
+        this.pendingTokenRenewal = null;
+      }
+    });
+    this.pendingTokenRenewal = renewalPromise;
+    return renewalPromise;
+  }
+
+  private async renewAccessToken(
+    clientId: string,
+    secrets: Record<string, string>,
+    signal?: AbortSignal,
+  ): Promise<string> {
     if (clientId && secrets.refreshToken) {
+      const authority = getOneDriveAuthority(secrets.tenantId);
+      let res: Response;
       try {
-        const res = await this.fetchImpl(`${ONEDRIVE_AUTHORITY}/token`, {
+        res = await this.fetchImpl(`${authority}/token`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body: new URLSearchParams({
@@ -287,35 +394,57 @@ export class OneDriveSyncProvider implements SyncProvider {
             refresh_token: secrets.refreshToken,
             scope: ONEDRIVE_SCOPES,
           }).toString(),
-          signal: ctx.signal,
+          signal,
         });
-
-        const data = (await res.json()) as TokenResponse;
-        if (res.ok && data.access_token) {
-          const claims = parseJwtClaims(data.id_token);
-          const expiresAt = Date.now() + Math.max(60, Number(data.expires_in ?? 3600)) * 1000;
-          await setProviderSecrets(SECRET_BUCKET, {
-            accessToken: data.access_token,
-            refreshToken: data.refresh_token ?? secrets.refreshToken,
-            expiresAt: String(expiresAt),
-            accountName: claims.name ?? secrets.accountName ?? '',
-            accountEmail: claims.email ?? secrets.accountEmail ?? '',
-          });
-          return data.access_token;
-        }
-      } catch {
-        // Fall through to silent PKCE renewal below
+      } catch (err) {
+        throw new TransientAuthError(
+          err instanceof Error ? err.message : 'OneDrive token refresh network error',
+        );
       }
+
+      if (res.status >= 500 || res.status === 429) {
+        throw new TransientAuthError(
+          `OneDrive auth service temporarily unavailable (HTTP ${res.status})`,
+        );
+      }
+
+      let data: TokenResponse = {};
+      try {
+        data = (await res.json()) as TokenResponse;
+      } catch {
+        // Non-JSON error body
+      }
+
+      if (res.ok && data.access_token) {
+        const claims = parseJwtClaims(data.id_token);
+        const expiresAt = Date.now() + Math.max(60, Number(data.expires_in ?? 3600)) * 1000;
+        await setProviderSecrets(SECRET_BUCKET, {
+          accessToken: data.access_token,
+          refreshToken: data.refresh_token ?? secrets.refreshToken,
+          expiresAt: String(expiresAt),
+          accountName: claims.name ?? secrets.accountName ?? '',
+          accountEmail: claims.email ?? secrets.accountEmail ?? '',
+          tenantId: claims.tenantId ?? secrets.tenantId ?? '',
+        });
+        return data.access_token;
+      }
+      // 4xx (e.g. invalid_grant / AADSTS700084 24h SPA refresh token expiry) -> fall through to silent PKCE renewal
     }
 
     // Entra ID SPA refresh tokens expire after 24h; attempt silent prompt=none PKCE renewal
     if (clientId && typeof chrome !== 'undefined' && typeof chrome.identity?.launchWebAuthFlow === 'function') {
       try {
-        await this.authenticate(clientId, false, ctx.signal);
+        await this.authenticate(clientId, false, signal, {
+          loginHint: secrets.accountEmail,
+          tenantId: secrets.tenantId,
+        });
         const renewed = await getProviderSecrets(SECRET_BUCKET);
         if (renewed.accessToken) return renewed.accessToken;
-      } catch {
-        // Silent renewal unavailable — prompt user to reconnect
+      } catch (err) {
+        if (isTransientAuthError(err)) {
+          throw err;
+        }
+        // Interactive sign-in required — fall through to mark needsReconnect
       }
     }
 

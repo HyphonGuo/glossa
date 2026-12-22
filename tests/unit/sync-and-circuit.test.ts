@@ -1,14 +1,22 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CircuitBreakerManager } from '../../src/core/circuit-breaker';
 import type { VocabularyWireItem } from '../../src/core/models';
 import { applyPendingVocabOps } from '../../src/sync/merge-engine';
 import {
   buildOneDriveAuthorizeUrl,
   generatePkcePair,
+  getOneDriveAuthority,
+  ONEDRIVE_AUTHORITY,
+  ONEDRIVE_CONSUMERS_TENANT_ID,
   OneDriveSyncProvider,
   parseJwtClaims,
+  SILENT_AUTH_TIMEOUT_MS,
 } from '../../src/sync/onedrive-provider';
-import { SyncConflictError, type SyncPayload } from '../../src/sync/sync-types';
+import {
+  SyncAuthRequiredError,
+  SyncConflictError,
+  type SyncPayload,
+} from '../../src/sync/sync-types';
 
 function makeWire(overrides: Partial<VocabularyWireItem> = {}): VocabularyWireItem {
   return {
@@ -212,5 +220,219 @@ describe('OneDrive AppFolder Sync Provider (PKCE & Graph API)', () => {
     });
     expect(refreshed).toBe(true);
     expect('payload' in res && res.payload).toBeNull();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('resolves tenant-aware authorities and attaches login_hint on silent authorize URLs', async () => {
+    expect(getOneDriveAuthority(undefined)).toBe(ONEDRIVE_AUTHORITY);
+    expect(getOneDriveAuthority(ONEDRIVE_CONSUMERS_TENANT_ID)).toBe(
+      'https://login.microsoftonline.com/consumers/oauth2/v2.0',
+    );
+    expect(getOneDriveAuthority('11111111-2222-3333-4444-555555555555')).toBe(
+      'https://login.microsoftonline.com/11111111-2222-3333-4444-555555555555/oauth2/v2.0',
+    );
+
+    const pkce = await generatePkcePair();
+    const silentUrl = new URL(
+      buildOneDriveAuthorizeUrl({
+        clientId: 'client-123',
+        redirectUri: 'https://ext.chromiumapp.org/onedrive',
+        codeChallenge: pkce.codeChallenge,
+        state: pkce.state,
+        prompt: 'none',
+        loginHint: 'alice@outlook.com',
+        authority: getOneDriveAuthority(ONEDRIVE_CONSUMERS_TENANT_ID),
+      }),
+    );
+    expect(silentUrl.origin + silentUrl.pathname).toBe(
+      'https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize',
+    );
+    expect(silentUrl.searchParams.get('prompt')).toBe('none');
+    expect(silentUrl.searchParams.get('login_hint')).toBe('alice@outlook.com');
+
+    const payloadB64 = btoa(
+      unescape(
+        encodeURIComponent(
+          JSON.stringify({
+            name: 'Alice',
+            preferred_username: 'alice@outlook.com',
+            tid: ONEDRIVE_CONSUMERS_TENANT_ID,
+          }),
+        ),
+      ),
+    )
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
+    expect(parseJwtClaims(`hdr.${payloadB64}.sig`)).toEqual({
+      name: 'Alice',
+      email: 'alice@outlook.com',
+      tenantId: ONEDRIVE_CONSUMERS_TENANT_ID,
+    });
+  });
+
+  it('silently renews expired 24h SPA refresh tokens with abortOnLoadForNonInteractive=false and login_hint', async () => {
+    const launchCalls: chrome.identity.WebAuthFlowDetails[] = [];
+    const tokenRequests: Array<{ url: string; body: string }> = [];
+    const sessionStore = new Map<string, unknown>();
+
+    vi.stubGlobal('chrome', {
+      identity: {
+        getRedirectURL: (p: string) => `https://ext.chromiumapp.org/${p}`,
+        launchWebAuthFlow: async (details: chrome.identity.WebAuthFlowDetails) => {
+          launchCalls.push(details);
+          const u = new URL(details.url);
+          const state = u.searchParams.get('state')!;
+          return `https://ext.chromiumapp.org/onedrive?code=silent-code-123&state=${encodeURIComponent(state)}`;
+        },
+      },
+      storage: {
+        session: {
+          set: async (obj: Record<string, unknown>) => {
+            for (const [k, v] of Object.entries(obj)) sessionStore.set(k, v);
+          },
+          get: async (key: string) => ({ [key]: sessionStore.get(key) }),
+          remove: async (key: string) => {
+            sessionStore.delete(key);
+          },
+        },
+      },
+    });
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      const body = String(init?.body ?? '');
+      tokenRequests.push({ url, body });
+
+      if (body.includes('grant_type=refresh_token')) {
+        return new Response(
+          JSON.stringify({
+            error: 'invalid_grant',
+            error_description: 'AADSTS700084: The refresh token was issued to a single page app and has expired.',
+          }),
+          { status: 400 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          access_token: 'renewed-access-tok',
+          refresh_token: 'renewed-refresh-tok',
+          expires_in: 3600,
+        }),
+        { status: 200 },
+      );
+    };
+
+    const provider = new OneDriveSyncProvider(mockFetch);
+    await provider.signOut();
+
+    const token = await provider.getValidAccessToken({
+      config: { clientId: 'client-123' },
+      secrets: {
+        accessToken: 'expired-tok',
+        refreshToken: 'expired-24h-spa-rt',
+        expiresAt: String(Date.now() - 10_000),
+        accountEmail: 'alice@outlook.com',
+        tenantId: ONEDRIVE_CONSUMERS_TENANT_ID,
+      },
+      signal: new AbortController().signal,
+    });
+
+    expect(token).toBe('renewed-access-tok');
+    expect(launchCalls).toHaveLength(1);
+    expect(launchCalls[0]!.interactive).toBe(false);
+    expect(launchCalls[0]!.abortOnLoadForNonInteractive).toBe(false);
+    expect(launchCalls[0]!.timeoutMsForNonInteractive).toBe(SILENT_AUTH_TIMEOUT_MS);
+
+    const authUrl = new URL(launchCalls[0]!.url);
+    expect(authUrl.pathname).toBe('/consumers/oauth2/v2.0/authorize');
+    expect(authUrl.searchParams.get('prompt')).toBe('none');
+    expect(authUrl.searchParams.get('login_hint')).toBe('alice@outlook.com');
+
+    expect(tokenRequests).toHaveLength(2);
+    expect(tokenRequests[1]!.url).toBe('https://login.microsoftonline.com/consumers/oauth2/v2.0/token');
+    expect(tokenRequests[1]!.body).toContain('grant_type=authorization_code');
+
+    const account = await provider.getAccountInfo();
+    expect(account.connected).toBe(true);
+    expect(account.needsReconnect).toBe(false);
+  });
+
+  it('does NOT mark needsReconnect on transient network or 5xx errors during token refresh', async () => {
+    const launchSpy = vi.fn();
+    vi.stubGlobal('chrome', {
+      identity: {
+        getRedirectURL: (p: string) => `https://ext.chromiumapp.org/${p}`,
+        launchWebAuthFlow: launchSpy,
+      },
+    });
+
+    const providerOffline = new OneDriveSyncProvider(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    await providerOffline.signOut();
+
+    const expiredCtx = {
+      config: { clientId: 'client-123' },
+      secrets: {
+        accessToken: 'expired-tok',
+        refreshToken: 'valid-rt',
+        expiresAt: String(Date.now() - 10_000),
+      },
+      signal: new AbortController().signal,
+    };
+
+    const offlineErr = await providerOffline.getValidAccessToken(expiredCtx).catch((e) => e);
+    expect(offlineErr).toBeInstanceOf(Error);
+    expect(offlineErr).not.toBeInstanceOf(SyncAuthRequiredError);
+    expect(launchSpy).not.toHaveBeenCalled();
+    expect((await providerOffline.getAccountInfo()).needsReconnect).toBeFalsy();
+
+    const provider503 = new OneDriveSyncProvider(async () => new Response('Unavailable', { status: 503 }));
+    const serverErr = await provider503.getValidAccessToken(expiredCtx).catch((e) => e);
+    expect(serverErr).toBeInstanceOf(Error);
+    expect(serverErr).not.toBeInstanceOf(SyncAuthRequiredError);
+    expect(launchSpy).not.toHaveBeenCalled();
+  });
+
+  it('marks needsReconnect and throws SyncAuthRequiredError when silent renewal returns login_required', async () => {
+    vi.stubGlobal('chrome', {
+      identity: {
+        getRedirectURL: (p: string) => `https://ext.chromiumapp.org/${p}`,
+        launchWebAuthFlow: async () =>
+          'https://ext.chromiumapp.org/onedrive?error=login_required&error_description=AADSTS50058',
+      },
+      storage: {
+        session: {
+          set: async () => {},
+          get: async () => ({}),
+          remove: async () => {},
+        },
+      },
+    });
+
+    const provider = new OneDriveSyncProvider(async () =>
+      new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 }),
+    );
+    await provider.signOut();
+
+    await expect(
+      provider.getValidAccessToken({
+        config: { clientId: 'client-123' },
+        secrets: {
+          accessToken: 'expired-tok',
+          refreshToken: 'expired-rt',
+          expiresAt: String(Date.now() - 10_000),
+          accountEmail: 'alice@outlook.com',
+        },
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toThrow(SyncAuthRequiredError);
+
+    const account = await provider.getAccountInfo();
+    expect(account.needsReconnect).toBe(true);
   });
 });
