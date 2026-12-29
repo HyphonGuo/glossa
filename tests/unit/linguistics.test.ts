@@ -29,6 +29,11 @@ describe('Selection Classifier (Intl.Segmenter)', () => {
   it('classifies Chinese words vs full sentences accurately', () => {
     expect(classifySelection('自然语言', 'zh').initialMode).toBe('dictionary');
     expect(classifySelection('学习', 'zh').initialMode).toBe('dictionary');
+    expect(classifySelection('学习。', 'zh')).toMatchObject({
+      normalizedText: '学习',
+      initialMode: 'dictionary',
+    });
+    expect(classifySelection('好，走', 'zh').initialMode).toBe('translation');
     expect(classifySelection('今天天气非常好，我们去公园散步吧。', 'zh').initialMode).toBe('translation');
   });
 

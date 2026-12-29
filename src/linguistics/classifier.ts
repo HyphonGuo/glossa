@@ -29,7 +29,7 @@ export interface SelectionClassification {
 const EDGE_STRIP_REGEX =
   /^[\s"'`“”‘’「」『』【】《》〈〉（）()\[\]{}<>.,;:!?。，、；：！？—–-]+|[\s"'`“”‘’「」『』【】《》〈〉（）()\[\]{}<>.,;:!?。，、；：！？—–-]+$/g;
 
-const SENTENCE_PUNCT_REGEX = /[\n\r]|[.!?]\s|[。！？；;]/;
+const INTERNAL_SENTENCE_PUNCT_REGEX = /[.!?]\s|[。！？；;，,]/;
 
 const JA_CLAUSE_PARTICLES = /^(?:は|が|を|に|で|と|へ|から|まで|より)$/;
 
@@ -101,8 +101,8 @@ export function classifySelection(rawText: string, langHint?: 'en' | 'zh' | 'ja'
     };
   }
 
-  // Hard guard: multiline or internal sentence punctuation -> Translation
-  if (SENTENCE_PUNCT_REGEX.test(trimmed)) {
+  // Hard guard: multiline or internal sentence/clause punctuation -> Translation
+  if (/[\n\r]/.test(trimmed) || INTERNAL_SENTENCE_PUNCT_REGEX.test(normalized)) {
     return {
       normalizedText: trimmed,
       initialMode: 'translation',

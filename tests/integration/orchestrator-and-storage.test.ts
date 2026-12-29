@@ -597,7 +597,38 @@ describe('LookupOrchestrator Routing, Monolingual Mode, Temporary Language Switc
     expect(tempSwapRes.targetLang).toBe('ja');
     expect(tempSwapRes.translation?.translatedText).toContain('[en->ja]');
 
-    // 3b. No heuristic mode selection: respects user-configured defaultMode strictly
+    // 3b. Auto defaultMode classifies words -> dictionary (stripping stray edge punctuation) and sentences -> translation automatically
+    const autoSentenceRes = await orchestrator.execute(
+      { requestId: 'r1c-auto', text: 'We need a pragmatic solution.' },
+      new AbortController().signal,
+    );
+    expect(autoSentenceRes.mode).toBe('translation');
+    expect(autoSentenceRes.translation?.translatedText).toBe('[en->zh-Hans] We need a pragmatic solution.');
+
+    const autoQuotedWordRes = await orchestrator.execute(
+      { requestId: 'r1c-quoted', text: '"pragmatic."' },
+      new AbortController().signal,
+    );
+    expect(autoQuotedWordRes.mode).toBe('dictionary');
+    expect(autoQuotedWordRes.query).toBe('pragmatic');
+    expect(autoQuotedWordRes.dictionaryEntries[0]?.headword).toBe('pragmatic');
+
+    // 3c. Explicit fixed defaultModes ('dictionary' / 'translation') bypass auto classification
+    const dictDefaultOrch = new LookupOrchestrator({
+      registry,
+      circuitBreaker,
+      cache,
+      vocabulary: vocabRepo,
+      getSettings: async () => ({ ...DEFAULT_USER_SETTINGS, defaultMode: 'dictionary' }),
+      getSecrets: async () => ({}),
+    });
+    const sentenceDictDefault = await dictDefaultOrch.execute(
+      { requestId: 'r1d-dict', text: 'We need a pragmatic solution.' },
+      new AbortController().signal,
+    );
+    expect(sentenceDictDefault.mode).toBe('dictionary');
+    expect(sentenceDictDefault.error?.code).toBe('NOT_FOUND');
+
     const transDefaultOrch = new LookupOrchestrator({
       registry,
       circuitBreaker,

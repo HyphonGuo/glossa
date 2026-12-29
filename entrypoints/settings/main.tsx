@@ -28,7 +28,7 @@ import {
   type RoutingPairDTO,
   type SyncStatusDTO,
 } from '../../src/core/messaging';
-import type { BaseLang, ConcreteLang, LookupMode } from '../../src/core/models';
+import type { BaseLang, ConcreteLang, DefaultLookupMode } from '../../src/core/models';
 import {
   DEFAULT_USER_SETTINGS,
   type ThemeMode,
@@ -73,7 +73,8 @@ const TRIGGER_OPTIONS: Array<SelectOption<TriggerMode>> = [
   { value: 'manual', label: 'Manual only (right-click context menu)' },
 ];
 
-const DEFAULT_MODE_SEGMENTS: Array<{ value: LookupMode; label: string }> = [
+const DEFAULT_MODE_SEGMENTS: Array<{ value: DefaultLookupMode; label: string }> = [
+  { value: 'auto', label: 'Auto' },
   { value: 'dictionary', label: 'Dictionary' },
   { value: 'translation', label: 'Translation' },
 ];

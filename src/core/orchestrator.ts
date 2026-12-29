@@ -32,6 +32,7 @@ import {
   TRANSLATION_CACHE_TTL_MS,
 } from '../storage/cache-repo';
 import type { VocabularyRepo } from '../storage/vocabulary-repo';
+import { classifySelection } from '../linguistics/classifier';
 import { detectLanguage } from '../linguistics/lang-detect';
 import { deinflectEn } from '../linguistics/deinflect-en';
 import { deinflectJa } from '../linguistics/deinflect-ja';
@@ -161,22 +162,27 @@ export class LookupOrchestrator {
       sourceLang = detected.lang;
     }
 
-    // 2. Mode selection: strictly honor explicit override or user-configured defaultMode (no heuristics)
+    // 2. Mode selection: honor explicit override first; when defaultMode is 'auto', classify word vs sentence
     const query = req.text.trim();
     const sameBaseLang = isSameBaseLang(sourceLang, targetLang);
-    const desiredMode: LookupMode = req.modeOverride ?? settings.defaultMode;
+    const classified = classifySelection(query, toBaseLang(sourceLang));
+    const desiredMode: LookupMode =
+      req.modeOverride ??
+      (settings.defaultMode === 'auto' ? classified.initialMode : settings.defaultMode);
+    const lookupWord =
+      desiredMode === 'dictionary' ? classified.normalizedText || query : query;
 
     // 3. Pre-compute morphological candidates for EN / JA
     const candidates: InflectionInfo[] =
       toBaseLang(sourceLang) === 'en'
-        ? deinflectEn(query)
+        ? deinflectEn(lookupWord)
         : toBaseLang(sourceLang) === 'ja'
-          ? deinflectJa(query)
+          ? deinflectJa(lookupWord)
           : [];
 
     // 4. Saved Wordbook lookup (<5ms)
     const savedItem = await this.deps.vocabulary.findByTermOrCandidates(
-      query,
+      lookupWord,
       candidates.map((c) => c.lemma),
       sourceLang,
     );
@@ -192,7 +198,7 @@ export class LookupOrchestrator {
         dictMode === 'monolingual' ? sourceLang : targetLang;
 
       const entries = await this.lookupDictionary({
-        word: query,
+        word: lookupWord,
         candidates,
         sourceLang,
         targetLang: effectiveTarget,
@@ -208,7 +214,7 @@ export class LookupOrchestrator {
       if (entries.length > 0) {
         return {
           requestId: req.requestId,
-          query,
+          query: lookupWord,
           mode: 'dictionary',
           sourceLang,
           targetLang,
@@ -221,13 +227,13 @@ export class LookupOrchestrator {
       // Stay in dictionary mode when no entry exists; user can switch to translation manually
       return {
         requestId: req.requestId,
-        query,
+        query: lookupWord,
         mode: 'dictionary',
         sourceLang,
         targetLang,
         dictionaryEntries: [],
         savedItem,
-        error: { code: 'NOT_FOUND', message: `No dictionary entry found for "${query}".` },
+        error: { code: 'NOT_FOUND', message: `No dictionary entry found for "${lookupWord}".` },
         timingMs: Date.now() - startTime,
       };
     }

@@ -18,6 +18,7 @@ import {
   type LookupResponse,
 } from '../../src/core/models';
 import { DEFAULT_USER_SETTINGS, type UserSettings } from '../../src/core/settings';
+import { classifySelection } from '../../src/linguistics/classifier';
 import { hasWindowBuiltInTranslator } from '../../src/providers/translation/builtin-ai';
 import { LookupCard } from '../../src/ui/components/LookupCard';
 import { useResolvedDarkMode } from '../../src/ui/lib/theme';
@@ -27,8 +28,7 @@ import { Input } from '../../src/ui/primitives/Input';
 function PopupApp() {
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_USER_SETTINGS);
   const [query, setQuery] = useState('');
-  const [selectedMode, setSelectedMode] = useState<LookupMode>(DEFAULT_USER_SETTINGS.defaultMode);
-  const userToggledModeRef = useRef(false);
+  const [manualMode, setManualMode] = useState<LookupMode | null>(null);
   const [loading, setLoading] = useState(false);
   const [response, setResponse] = useState<LookupResponse | null>(null);
   const [tempSourceLang, setTempSourceLang] = useState<ConcreteLang | undefined>(undefined);
@@ -80,9 +80,6 @@ function PopupApp() {
       try {
         loadedSettings = await sendRpc({ type: 'GET_SETTINGS' });
         setSettings(loadedSettings);
-        if (!userToggledModeRef.current) {
-          setSelectedMode(loadedSettings.defaultMode);
-        }
       } catch {
         // Fallback to defaults
       }
@@ -119,7 +116,6 @@ function PopupApp() {
           payload: {
             requestId: reqId,
             text: initialText,
-            modeOverride: loadedSettings.defaultMode,
             windowCapabilities: {
               hasBuiltInTranslator: hasWindowBuiltInTranslator(),
               hasBuiltInDetector: true,
@@ -154,6 +150,18 @@ function PopupApp() {
   const activeTargetLang: ConcreteLang = tempTargetLang ?? response?.targetLang ?? settings.targetLang;
   const detectingSourceLang = loading && !tempSourceLang && !response;
   const hasTempLangOverride = Boolean(tempSourceLang || tempTargetLang);
+  const isAutoMode = settings.defaultMode === 'auto' && manualMode === null;
+  const inferredMode: LookupMode =
+    settings.defaultMode === 'auto'
+      ? query.trim()
+        ? classifySelection(query).initialMode
+        : 'dictionary'
+      : settings.defaultMode;
+  const activeMode: LookupMode =
+    manualMode ??
+    (loading || (settings.defaultMode === 'auto' && query.trim() !== (response?.query ?? ''))
+      ? inferredMode
+      : (response?.mode ?? inferredMode));
 
   const runLookup = (opts?: {
     textOverride?: string;
@@ -175,12 +183,17 @@ function PopupApp() {
         : opts?.targetLangOverride !== undefined
           ? opts.targetLangOverride
           : tempTargetLang;
-    const nextMode: LookupMode = opts?.modeOverride ?? selectedMode;
+    const nextManualMode: LookupMode | null =
+      opts?.modeOverride !== undefined
+        ? opts.modeOverride
+        : opts?.isFreshSubmit &&
+            settings.defaultMode === 'auto' &&
+            response &&
+            text !== response.query
+          ? null
+          : manualMode;
 
-    if (opts?.modeOverride) {
-      userToggledModeRef.current = true;
-      setSelectedMode(opts.modeOverride);
-    }
+    setManualMode(nextManualMode);
     setTempSourceLang(nextSrc);
     setTempTargetLang(nextTgt);
 
@@ -188,7 +201,7 @@ function PopupApp() {
 
     const reqId = `popup-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     reqIdRef.current = reqId;
-    if (opts?.isFreshSubmit && !nextSrc) {
+    if (opts?.isFreshSubmit && (!nextSrc || text !== response?.query)) {
       setResponse(null);
     }
     setLoading(true);
@@ -200,7 +213,7 @@ function PopupApp() {
       payload: {
         requestId: reqId,
         text,
-        modeOverride: nextMode,
+        modeOverride: nextManualMode ?? undefined,
         sourceLangOverride: nextSrc,
         targetLangOverride: nextTgt,
         windowCapabilities: {
@@ -290,7 +303,7 @@ function PopupApp() {
     runLookup({
       sourceLangOverride: nextSource,
       targetLangOverride: tempTargetLang,
-      modeOverride: selectedMode,
+      modeOverride: manualMode ?? undefined,
     });
   };
 
@@ -298,7 +311,7 @@ function PopupApp() {
     runLookup({
       sourceLangOverride: tempSourceLang,
       targetLangOverride: nextTarget,
-      modeOverride: selectedMode,
+      modeOverride: manualMode ?? undefined,
     });
   };
 
@@ -307,7 +320,7 @@ function PopupApp() {
     runLookup({
       sourceLangOverride: activeTargetLang,
       targetLangOverride: activeSourceLang,
-      modeOverride: selectedMode,
+      modeOverride: manualMode ?? undefined,
     });
   };
 
@@ -318,7 +331,7 @@ function PopupApp() {
         activeSourceLang={activeSourceLang}
         activeTargetLang={activeTargetLang}
         detectingSourceLang={detectingSourceLang}
-        activeMode={selectedMode}
+        activeMode={activeMode}
         hasTempLangOverride={hasTempLangOverride}
         loading={loading}
         response={response}
@@ -347,24 +360,28 @@ function PopupApp() {
                   autoFocus
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={
-                    selectedMode === 'dictionary'
-                      ? 'Enter a word to look up…'
-                      : 'Enter text to translate…'
+                    isAutoMode
+                      ? 'Enter a word or sentence…'
+                      : activeMode === 'dictionary'
+                        ? 'Enter a word to look up…'
+                        : 'Enter text to translate…'
                   }
                   className="h-9 pl-9"
                 />
               </div>
               <Button type="submit" variant="primary" size="md" disabled={loading || !query.trim()}>
-                {loading ? '…' : selectedMode === 'dictionary' ? 'Look up' : 'Translate'}
+                {loading ? '…' : activeMode === 'dictionary' ? 'Look up' : 'Translate'}
               </Button>
             </div>
           </form>
         }
         emptyStateSlot={
           <div className="py-6 text-center text-xs text-[var(--gl-fg-muted)]">
-            {selectedMode === 'dictionary'
-              ? 'Enter a word above for dictionary definitions, or switch to Trans to translate.'
-              : 'Enter text above to translate, or switch to Dict for dictionary definitions.'}
+            {isAutoMode
+              ? 'Enter a word for dictionary definitions or a sentence to translate.'
+              : activeMode === 'dictionary'
+                ? 'Enter a word above for dictionary definitions, or switch to Trans to translate.'
+                : 'Enter text above to translate, or switch to Dict for dictionary definitions.'}
           </div>
         }
         footerLeftSlot={

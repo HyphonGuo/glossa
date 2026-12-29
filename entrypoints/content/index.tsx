@@ -105,7 +105,10 @@ export default defineContentScript({
             response: {
               requestId: msg.requestId,
               query: state.text,
-              mode: prev?.mode ?? 'translation',
+              mode:
+                prev?.mode ??
+                state.tempMode ??
+                (msg.response.dictionaryEntries?.length ? 'dictionary' : 'translation'),
               sourceLang: prev?.sourceLang ?? state.tempSourceLang ?? 'en',
               targetLang: prev?.targetLang ?? state.tempTargetLang ?? settings.targetLang,
               dictionaryEntries: msg.response.dictionaryEntries ?? prev?.dictionaryEntries ?? [],

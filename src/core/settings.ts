@@ -1,4 +1,4 @@
-import type { ConcreteLang, LookupMode } from './models';
+import type { ConcreteLang, DefaultLookupMode } from './models';
 
 export type TriggerMode = 'icon' | 'instant' | 'manual';
 export type ThemeMode = 'system' | 'light' | 'dark';
@@ -7,7 +7,7 @@ export type SyncProviderId = 'onedrive' | 'disabled';
 
 export interface UserSettings {
   targetLang: ConcreteLang;
-  defaultMode: LookupMode;
+  defaultMode: DefaultLookupMode;
   triggerMode: TriggerMode;
   theme: ThemeMode;
   tonePalette: TonePalette;
@@ -30,7 +30,7 @@ export interface UserSettings {
 
 export const DEFAULT_USER_SETTINGS: UserSettings = {
   targetLang: 'zh-Hans',
-  defaultMode: 'dictionary',
+  defaultMode: 'auto',
   triggerMode: 'icon',
   theme: 'system',
   tonePalette: 'classic',
@@ -164,8 +164,12 @@ function normalizeUserSettings(saved?: Partial<UserSettings>): UserSettings {
     rawTarget === 'en' || rawTarget === 'ja' || rawTarget === 'zh-Hans'
       ? rawTarget
       : DEFAULT_USER_SETTINGS.targetLang;
-  const defaultMode: LookupMode =
-    saved.defaultMode === 'translation' ? 'translation' : 'dictionary';
+  const defaultMode: DefaultLookupMode =
+    saved.defaultMode === 'auto' ||
+    saved.defaultMode === 'dictionary' ||
+    saved.defaultMode === 'translation'
+      ? saved.defaultMode
+      : DEFAULT_USER_SETTINGS.defaultMode;
   const rawSyncProvider = saved.sync?.providerId as string | undefined;
   const syncProviderId: SyncProviderId =
     rawSyncProvider === 'onedrive' ? 'onedrive' : 'disabled';

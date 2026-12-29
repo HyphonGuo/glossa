@@ -39,21 +39,18 @@ export function TranslationView({
 
   return (
     <div className="space-y-2.5">
-      <div className="rounded-xl bg-[var(--gl-surface-subtle)] p-3 text-xs text-[var(--gl-fg-secondary)]">
-        <div className="mb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide text-[var(--gl-fg-muted)]">
-          <span>Source · {result.detectedSourceLang}</span>
-          {onPlayAudio && (
-            <span className="inline-flex items-center gap-1">
-              <Button variant="ghost" size="icon-xs" onClick={() => onPlayAudio(false)} title="Listen">
-                <Volume2 className="h-3.5 w-3.5" />
-              </Button>
-              <Button variant="ghost" size="xs" onClick={() => onPlayAudio(true)} title="Slow 0.7x" className="h-5 px-1.5 text-[10px]">
-                0.7×
-              </Button>
-            </span>
-          )}
-        </div>
-        <div className="leading-relaxed">{result.sourceText}</div>
+      <div className="flex items-start justify-between gap-2 rounded-xl bg-[var(--gl-surface-subtle)] p-3 text-xs text-[var(--gl-fg-secondary)]">
+        <div className="min-w-0 flex-1 leading-relaxed">{result.sourceText}</div>
+        {onPlayAudio && (
+          <span className="-mt-0.5 flex shrink-0 items-center gap-0.5">
+            <Button variant="ghost" size="icon-xs" onClick={() => onPlayAudio(false)} title="Listen" aria-label="Listen">
+              <Volume2 className="h-3.5 w-3.5" />
+            </Button>
+            <Button variant="ghost" size="xs" onClick={() => onPlayAudio(true)} title="Slow 0.7x" className="h-6 px-1.5 text-[10px]">
+              0.7×
+            </Button>
+          </span>
+        )}
       </div>
 
       <div

@@ -2,6 +2,7 @@ export type LangCode = 'en' | 'zh-Hans' | 'ja' | 'auto';
 export type ConcreteLang = Exclude<LangCode, 'auto'>;
 export type BaseLang = 'en' | 'zh' | 'ja';
 export type LookupMode = 'dictionary' | 'translation';
+export type DefaultLookupMode = 'auto' | LookupMode;
 export type SourceLocality = 'offline' | 'on-device-ai' | 'cloud';
 
 export function toBaseLang(lang: ConcreteLang): BaseLang {
