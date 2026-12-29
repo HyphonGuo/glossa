@@ -9,12 +9,30 @@
   Crafted for <strong>English</strong>, <strong>Simplified Chinese (简体中文)</strong>, and <strong>Japanese (日本語)</strong> — zero API keys or accounts required.
 </p>
 
+<p align="center">
+  <a href="https://microsoftedge.microsoft.com/addons/detail/cgnipclekccfbgfnhngdimhhmaclmjki">
+    <img src="https://img.shields.io/badge/Microsoft%20Edge-Add--ons%20Store-0078D4?logo=microsoftedge&logoColor=white" alt="Install on Microsoft Edge Add-ons" />
+  </a>
+  <a href="https://github.com/HyphonGuo/glossa/actions/workflows/ci.yml">
+    <img src="https://github.com/HyphonGuo/glossa/actions/workflows/ci.yml/badge.svg" alt="CI" />
+  </a>
+  <a href="https://github.com/HyphonGuo/glossa/actions/workflows/release.yml">
+    <img src="https://github.com/HyphonGuo/glossa/actions/workflows/release.yml/badge.svg" alt="Release" />
+  </a>
+  <a href="https://github.com/HyphonGuo/glossa/releases/latest">
+    <img src="https://img.shields.io/github/v/release/HyphonGuo/glossa?color=0078D4" alt="Latest Release" />
+  </a>
+  <a href="./LICENSE">
+    <img src="https://img.shields.io/github/license/HyphonGuo/glossa" alt="MIT License" />
+  </a>
+</p>
+
 ---
 
 ## Features
 
 - **Instant In-Page Popover (Shadow DOM + Top Layer)** — Select text on any webpage to trigger a floating Glossa icon or open the draggable lookup card immediately. Rendered inside an isolated Shadow DOM promoted to the browser's Top Layer so host-page CSS and `z-index` stacks never break layout.
-- **Separate Dictionary & Translation Modes** — Switch seamlessly between rich word definitions (`Dict`) and phrase/sentence translation (`Trans`), with automatic language detection (including CJK/Kanji disambiguation), temporary per-hover source/target language switching, and one-click language swap.
+- **Auto, Dictionary & Translation Modes** — Automatically routes single words to rich dictionary definitions (`Dict`) and phrases/sentences to translation (`Trans`) in **Auto** mode (or pin your preferred default in Settings), with automatic language detection (including CJK/Kanji disambiguation), temporary per-hover source/target language switching, and one-click language swap.
 - **Deep Linguistics for EN · 中文 · 日本語**
   - **English:** regular & irregular lemmatization, US/UK IPA phonetics, inflection forms, and native pronunciation audio plus `0.7×` slow TTS playback.
   - **Chinese (Simplified):** 5-tone color-coded Pinyin with Classic, Colorblind-Safe (Okabe–Ito), and Subtle palettes, plus client-side Simplified/Traditional normalization via `opencc-js`.
@@ -106,7 +124,11 @@ All downloadable packs and user-imported Yomitan `.zip` archives are normalized 
 
 ## Installation
 
-### Option 1: Install from GitHub Releases (Sideload)
+### Option 1: Install from Microsoft Edge Add-ons (Recommended for Edge)
+
+Install Glossa directly from the [Microsoft Edge Add-ons Store](https://microsoftedge.microsoft.com/addons/detail/cgnipclekccfbgfnhngdimhhmaclmjki) for one-click setup and automatic updates.
+
+### Option 2: Install from GitHub Releases (Sideload for Chrome / Edge)
 
 1. Download the latest archive from the [Releases](https://github.com/HyphonGuo/glossa/releases) page:
    - **Chrome / Chromium:** `glossa-<version>-chrome.zip`
@@ -117,7 +139,7 @@ All downloadable packs and user-imported Yomitan `.zip` archives are normalized 
 
 > **Note:** Release archives omit `manifest.key` so the exact same package works for store submission and unpacked testing. Extract updates into the same folder path to keep your unpacked extension ID and local IndexedDB data stable. To pin a custom local dev extension ID across folders/machines, set `GLOSSA_DEV_PUBLIC_KEY=<base64-rsa-public-key>` in an untracked `.env.local` file.
 
-### Option 2: Build from Source
+### Option 3: Build from Source
 
 Requires **Node.js 24+**. Built-in on-device translation requires **Google Chrome 138+** or **Microsoft Edge 148+** with the Web AI `Translator` API enabled.
 
